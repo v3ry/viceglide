@@ -6,9 +6,13 @@ Mod solo en Luau pour **VISE 1.2.0** et le mode histoire de GTA VI `1.0.2.1`. La
 
 *Rendu Blender. Les matériaux changent dans le jeu.*
 
-## Version 0.8.9
+## Version 0.9.0
 
-Posture 079 continue, bras droit et viseur dans un secteur de ±45°. Le tir au pistolet sur la roue a été confirmé en jeu. Limites observées : pas de recharge à vide sur la roue et secousses latérales en butée.
+- **Recharge** : à zéro, la MR01 demande au jeu de recharger l’arme équipée, même après avoir relâché la visée. Si le jeu n’engage pas la recharge, une seule relance cible le même identifiant d’arme. Pas d’écriture de munitions. En l’absence de réserve, pas de requêtes en boucle. Utiliser R ou Cercle / B pour réessayer après réapprovisionnement.
+- **Visée** : le point suit la souris ou le stick droit dans un secteur de ±45°. La caméra suit avec une amplitude réduite et un mouvement amorti, sans se recaler sur les secousses de l’image précédente. La vue arrière temporise le retour à distance normale aux angles des murs.
+- **Contrôle en jeu** : sur la roue, avec des balles en réserve, vider le chargeur puis relâcher la détente. Chercher `recharge confirmee` avec un compte passé de 0 à une valeur positive. Reprendre le tir d’un nouveau clic, maintenir la visée en butée à gauche et à droite puis inverser. Une requête acceptée ou un test simulé n’est pas une preuve de recharge réelle.
+
+La référence [v0.8.9](https://github.com/v3ry/monoroue-leonida/tree/v0.8.9) garde le tir au pistolet validé en jeu, la posture 079 et le bras droit. Les deux versions utilisent les mêmes ressources. Pour revenir à cette version, seul le script change.
 
 ## Commandes
 
@@ -20,6 +24,7 @@ Posture 079 continue, bras droit et viseur dans un secteur de ±45°. Le tir au 
 | Roue des armes | Tab | L1 / LB |
 | Viser | Clic droit + souris | L2 / LT + stick droit |
 | Tirer | Clic gauche | R2 / RT |
+| Recharger | R | Cercle / B |
 
 Activer Verr Num pour le pavé. La visée MR01 est prévue pour le pistolet. Utiliser une nouvelle pression pour chaque tir. En cas de problème de posture, maintenir le frein au montage pour choisir la pose 071 de secours.
 

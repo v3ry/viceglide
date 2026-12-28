@@ -62,7 +62,7 @@ local passer=string.rep('v',16)
 local gear=string.rep('g',16);local weapon=string.rep('w',16);local crate=string.rep('x',16);local car=string.rep('c',16);local scene={read=0,writes=0,probes=0}
 fixture.enabled={};fixture.writes=0;fixture.fires=0;fixture.vx=0;fixture.vy=0;fixture.motion=0;fixture.ik=1;fixture.detaches=0
 local hud
-fixture.direct=0
+fixture.direct=0;fixture.reloads=0;fixture.refills=0;fixture.lookBlocks=0
 local vise={gameui={phone={is_open=function() return k.phone end}},ui={on_hud=function(fn) hud=fn end,viewport_size=function() return 1920,1080 end,draw_line=function(s,t) fixture.dot={s,t} end},joaat=function(n) return table.find(ids,n) or n end,anim={
  pose={is_available=function() return not fixture.noAPI end,
  set_many=function(p,rows,o)
@@ -119,12 +119,17 @@ local vise={gameui={phone={is_open=function() return k.phone end}},ui={on_hud=fu
  elseif n=='CAMERA::_CAM_SET_GAMEPLAY_RELATIVE_HEADING_AND_PITCH' then camTest.askYaw=p;camTest.askPitch=a;pitch=a
  elseif n=='CAMERA::IS_SCREEN_FADED_IN' then return not k.faded
  elseif n=='ENTITY::GET_ENTITY_FORWARD_VECTOR' then assert(p==weapon);return 0,1,0
- elseif n=='WEAPON::_GET_CURRENT_PED_WEAPON_GUID' then assert(p==player and buffer.len(a)==16);buffer.writei32(a,0,72);return not k.noGuid
- elseif n=='WEAPON::GET_AMMO_IN_CLIP_BY_INVENTORY_UID' then assert(p==player and buffer.readi32(b,0)==72);buffer.writei32(a,0,k.empty and 0 or 6)
+ elseif n=='WEAPON::_GET_CURRENT_PED_WEAPON_GUID' then assert(p==player and buffer.len(a)==16);buffer.writei32(a,0,if k.swap then 71 else 72);return not k.noGuid
+ elseif n=='WEAPON::GET_AMMO_IN_CLIP_BY_INVENTORY_UID' then assert(p==player and buffer.readi32(b,0)==(if k.swap then 71 else 72));buffer.writei32(a,0,fixture.rounds or (k.empty and 0 or 6))
+ elseif n=='WEAPON::MAKE_PED_RELOAD' then assert(s=='h->b' and p==player and not k.loading and not k.TAB and not k.phone);fixture.reloads+=1;return true
+ elseif n=='WEAPON::_RELOAD_PED_WEAPON_BY_GUID' then
+  assert(s=='h,buf->b' and p==player and buffer.len(a)==16 and buffer.readi32(a,0)==72 and not k.loading and not k.TAB and not k.phone and not k.swap)
+  fixture.refills+=1;return true
  elseif n=='PED::_SHOOT_TRIGGER_AT_COORDS' then
   assert(p==player and s=='h,v3,i32,f32,i32,f32->' and out==1 and select(1,...)==-1 and select(2,...)==0 and select(3,...)==-1)
   assert(k.LMB or k.RT);assert(k.RMB or k.LT);assert(not k.scoped and not k.shot and not k.loading and not k.unarmed and not k.air)
   fixture.direct+=1;fixture.target={a,b,z}
+ elseif n=='PAD::DISABLE_CONTROL_ACTION' and (a=='INPUT_LOOK_LR' or a=='INPUT_LOOK_UD') then assert(p==0 and b and not k.scoped and not k.TAB);fixture.lookBlocks+=1
  elseif n=='PAD::DISABLE_CONTROL_ACTION' then assert(b==true and (string.find(a,'INPUT_MOVE') or a=='INPUT_SPRINT' or a=='INPUT_JUMP' or a=='INPUT_ATTACK'));blocked+=1
  elseif n=='PAD::IS_CONTROL_PRESSED' then return k[a] or false
  elseif n=='PAD::ENABLE_CONTROL_ACTION' then assert(s=='i32,u32->' and p==0);fixture.enabled[a]=true
@@ -183,7 +188,7 @@ local vise={gameui={phone={is_open=function() return k.phone end}},ui={on_hud=fu
   return if b<1 then 2 else 3
  elseif n=='SHAPETEST::GET_SHAPE_TEST_RESULT' then
   if p==1 then
-   if camTest.near then buffer.writei32(a,0,1);buffer.writef32(b,0,x);buffer.writef32(b,4,y-.6) end
+   if camTest.near then buffer.writei32(a,0,1);buffer.writef32(b,0,x);buffer.writef32(b,4,y-(camTest.depth or .6)) end
   else
    if scene.pending and p==3 then return 1 end
    if scene.bad then return 0 end
@@ -221,6 +226,10 @@ local function projected(alt) return .5-.5*math.tan(math.atan2(alt-camTest.z,-ca
 assert(projected(0)<.86 and projected(2.05)>.1)
 render=false;camTest.active=false;go({},3);assert(ride.camGood and render and camTest.on==2 and camTest.creates==1)
 camTest.cut=true;go({},2);assert(not render and not camTest.valid);camTest.cut=false;go({},3);assert(ride.camGood)
+camTest.depth=2.3;camTest.near=true;go({},2);local short=ride.dist;assert(math.abs(short-2.12)<.001 and render)
+for i=1,12 do camTest.near=(i%2==0);go({},1);assert(math.abs(ride.dist-short)<.00001 and render) end
+camTest.near=false;camTest.depth=nil;go({},18);assert(ride.dist==3.65 and ride.camGood)
+print('PASS rear camera does not pump when edge probe flickers, restores full framing')
 camTest.near=true;go({},3);assert(not render and not camTest.valid);camTest.near=false;go({},18);assert(ride.camGood and ride.dist==3.65)
 camTest.other=true;go({},3);assert(not ride.cam and render);camTest.other=false;render=false;go({},3);assert(ride.camGood)
 camTest.fail=true;go({},15);assert(ride.cam==45 and not ride.camGood);go({},20);assert(ride.normal and not render and attached and not camTest.valid)
@@ -312,6 +321,65 @@ end
 local function leave()
  go({NUMPAD5=true},1);go({},2);assert(not rider and not attached and not fixture.owned and not fixture.alt and not fixture.batch and not render and not locked)
 end
+-- 090: last live cartridge, simulated engine outcomes, explicit read-back.
+for _,v in ipairs({0,25}) do
+ mounted();if v>0 then go({Z=true},70) end
+ local sent=fixture.direct;local jobs=fixture.refills;local tries=fixture.reloads
+ local clips=#fixture.plays;local det=fixture.detaches
+ camTest.yaw=h;camTest.pitch=0;fixture.rounds=1
+ go({Z=v>0,RMB=true},9);go({Z=v>0,RMB=true,LMB=true},1)
+ assert(fixture.direct==sent+1)
+ fixture.rounds=0;go({Z=v>0,shot=true,notReady=true},1);go({Z=v>0,notReady=true},4)
+ assert(ride.magazine and ride.gun and fixture.reloads==tries+1)
+ go({Z=v>0,notReady=true},24);assert(fixture.refills==jobs+1 and ride.magazine.sent)
+ fixture.rounds=15;go({Z=v>0},3);assert(not ride.magazine and not ride.reloadFault and fixture.direct==sent+1)
+ go({Z=v>0,RMB=true},3);go({Z=v>0,RMB=true,LMB=true},1);assert(fixture.direct==sent+2)
+ assert(attached and #fixture.plays==clips and fixture.detaches==det and math.abs(speed*3.6-v)<.01)
+ leave();fixture.rounds=nil;print('PASS last shot, release, empty and not ready -> native then GUID read-back, next click',v)
+end
+for _,keyName in ipairs({'R','B','INPUT_RELOAD'}) do
+ mounted();local jobs=fixture.refills;local tries=fixture.reloads
+ fixture.rounds=5;go({[keyName]=true},5);assert(ride.magazine and fixture.reloads==tries+1)
+ go({[keyName]=true,loading=true},29);assert(ride.magazine and fixture.refills==jobs)
+ fixture.rounds=13;go({[keyName]=true},16);assert(not ride.magazine and fixture.reloads==tries+1 and fixture.refills==jobs)
+ leave();fixture.rounds=nil;print('PASS single native reload on manual edge, no GUID duplicate',keyName)
+end
+for _,mode in ipairs({'swap','TAB','phone','unarmed','faded','noGuid'}) do
+ mounted();local jobs=fixture.refills;fixture.rounds=0;go({RMB=true,notReady=true},6);assert(ride.magazine)
+ go({[mode]=true},3);go({},30);assert(not ride.magazine and not ride.reloadFault and fixture.refills==jobs)
+ leave();fixture.rounds=nil
+end
+print('PASS abort queued reload on weapon/menu/visibility/GUID changes')
+mounted();local tries=fixture.reloads;local jobs=fixture.refills;local sent=fixture.direct
+fixture.rounds=0;go({RMB=true,LMB=true,notReady=true},150)
+assert(not ride.magazine and ride.dryId and fixture.reloads==tries+1 and fixture.refills==jobs+1 and fixture.direct==sent)
+go({R=true},1);assert(ride.magazine and fixture.reloads==tries+2);fixture.rounds=9;go({RMB=true,LMB=true},7)
+assert(not ride.magazine and fixture.direct==sent);go({RMB=true},1);go({RMB=true,LMB=true},1);assert(fixture.direct==sent+1)
+leave();fixture.rounds=nil;print('PASS no-reserve timeout, manual retry, no automatic shot on held trigger')
+mounted();jobs=fixture.refills;go({RMB=true,empty=true,notReady=true},4);assert(ride.magazine);leave();go({},30);assert(fixture.refills==jobs);print('PASS dismount cancels GUID request')
+-- Feed back alternating camera errors for two seconds per side. Input alone
+-- must determine the stop; release there may settle but never switch direction.
+for _,interval in ipairs({16,22,33,50}) do
+ mounted();fixture.dt=interval;camTest.yaw=h;camTest.pitch=0;go({RMB=true},2)
+ for _,sign in ipairs({1,-1}) do
+  local prev=ride.viewYaw or 0
+  for i=1,math.ceil(2200/interval) do
+   camTest.yaw=h+prev+((i%2==0) and -.026 or .026)
+   go({INPUT_LOOK_LR=-sign,RMB=true},1)
+   local curr=camTest.askYaw
+   assert(sign*(curr-prev)>=-.00001 and math.abs(curr)<=math.pi*.25*.73+.00001)
+   prev=curr
+  end
+  assert(math.abs(ride.sightYaw-sign*math.pi*.25)<.00001)
+  for i=1,15 do
+   camTest.yaw=h+prev+((i%2==0) and -.026 or .026);go({RMB=true},1)
+   assert(math.abs(camTest.askYaw-prev)<.00001 and ride.aimPoint)
+  end
+  go({INPUT_LOOK_LR=sign,RMB=true},1);assert((camTest.askYaw-prev)*sign<0)
+ end
+ local calls=fixture.lookBlocks;go({LT=true,scoped=true,RX=.6},5);assert(fixture.lookBlocks==calls and not ride.sightYaw)
+ go({TAB=true},5);assert(fixture.lookBlocks==calls);fixture.dt=nil;leave();print('PASS stable both edges with alternating rendered error, immediate reversal, release to native scope and TAB',interval)
+end
 -- Replay the observed condition: RMB, ready=true, air=false, scoped=false,
 -- no shot injected. Only VALIDATE the request, never invent a hit or fired event.
 for _,v in ipairs({0,25}) do
@@ -333,7 +401,7 @@ end
 mounted();camTest.pitch=0;camTest.yaw=h;go({LT=true},7);go({LT=true,RX=-.65,RY=-.4},9)
 assert(ride.armYaw>.15 and ride.armPitch<-.11)
 for _,side in ipairs({-1,1}) do
- camTest.yaw=h+side*.79;camTest.pitch=side*.56;go({RMB=true},6)
+ camTest.yaw=h+side*.79;camTest.pitch=side*.56;go({RMB=true,INPUT_LOOK_LR=-side,INPUT_LOOK_UD=-side},18)
  assert(ride.aimPoint and math.abs(ride.armYaw)<=math.pi/4+.00001 and math.abs(ride.armPitch)<=math.rad(32)+.0001)
  local tx,ty=ride.aimPoint[1]-ride.x,ride.aimPoint[2]-ride.y
  local f=-tx*math.sin(h)+ty*math.cos(h);local cross=tx*math.cos(h)+ty*math.sin(h)
