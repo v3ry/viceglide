@@ -1,0 +1,454 @@
+from pathlib import Path
+from subprocess import run
+from sys import argv
+from tempfile import NamedTemporaryFile
+
+mock = """
+local t,k,x,y,h,c,water,available,attached=0,{},0,0,0,0,false,true,false
+local tick,unload,wall,busy,count=nil,nil,false,0,0
+local function require(n) return {new=function() return {asked={},leftover={},hold=function(self,o) self.obj=o end,target=function() return {},{} end,clock=0,next_spawn=0,stage='none',call=function() count+=1;return true,if count<=busy then 0 else 1 end,update=function(self,dt,want) self.clock+=dt;if want and self.clock>=self.next_spawn then local _,q=self:call('VISE::_CREATE_OBJECT','u64,v3,b->i32','v3_mr01',1,2,3,false);if q==1 then self:take(77) end end end,remove=function(self) self.obj=nil;self.stage='none' end} end} end
+local valid=true
+local fixture={dict='v3_mr01_rider071',plays={},owned=false,clip=nil,delay=0,stops=0}
+local ids={'skel_l_foot','skel_l_thigh','skel_l_calf','skel_r_foot','skel_r_thigh','skel_r_calf','skel_l_hand','skel_r_hand'}
+local function mockBone(i)
+ if fixture.batch and (i==7 or i==8) and not fixture.bad then return if i==7 then -.046 else .046,.37,fixture.z+.48 end
+ if i==7 or i==8 then
+  local sign=if i==7 then -1 else 1
+  if fixture.bad=='aim' then return if i==7 then .051 else .324,.21,fixture.z+.07 end
+  if fixture.bad=='T' then return .578*sign+fixture.ox,.132,fixture.z+.108 end
+  if fixture.bad=='twist' then return .173*sign,0,if sign>0 then 1.77 else .671 end
+  if fixture.bad=='cross' then return -.277*sign,0,fixture.z-.09 end
+  return sign*(if fixture.clip=='support' then .277 else .295)+fixture.ox,.03,fixture.z-.09
+ end
+ local left=i==1
+ if fixture.air087 and (i==1 or i==4) then
+  if left then return .70,.41,.67 else return .82,-.32,.61 end
+ end
+ if fixture.air086 and (i==1 or i==4) then
+  if left then return .60,.62,.79 else return .88,.07,.78 end
+ end
+ if fixture.air085 and (i==1 or i==4) then
+  if fixture.clip=='support' then
+   if left then return .306,-.852,1.001 else return -.714,-.717,1.138 end
+  else
+   if left then return .005,-.944,1.156 else return -.703,-.717,1.282 end
+  end
+ end
+ if fixture.twisted==fixture.clip then
+  if fixture.clip=='support' then
+   if left then return .780,.484,.653 end
+   return -.606,.669,.617
+  end
+  if left then return .806,.563,.977 end
+  return -.586,.778,1.022
+ end
+ if fixture.ignored then return if left then -.238 else .238,-.055,.10 end
+ local base=if fixture.clip=='support' then .985 else 1.129
+ local z=(if fixture.clip=='glide' and fixture.glideOffset then fixture.glideOffset else (fixture.offset or 0))+fixture.z-base
+ if i==2 then return -.10,0,.96 end
+ if i==3 then return -.12,.12,.55 end
+ if fixture.clip=='support' then
+  if left then return -.133+(fixture.ox+.010),-.055,.228+z end
+  return .251+(fixture.ox+.010),-.055,.099+z
+ end
+ if left then return -.129,-.072,.228+z end
+ return .129,-.073,.226+z
+end
+local refuse,render,blocked,locked=false,false,0,false
+local camTest={x=0,y=0,z=0,active=false,valid=false,cut=false,on=0,creates=0,other=false,fail=false,near=false}
+local npc,protected,impacts,pitch=false,false,0,0
+local player=string.char(42,0,0,0,0,0,0,128)..string.rep('x',8)
+local passer=string.rep('v',16)
+local gear=string.rep('g',16);local weapon=string.rep('w',16);local crate=string.rep('x',16);local car=string.rep('c',16);local scene={read=0,writes=0,probes=0}
+fixture.enabled={};fixture.writes=0;fixture.fires=0;fixture.vx=0;fixture.vy=0;fixture.motion=0;fixture.ik=1;fixture.detaches=0
+local hud
+fixture.direct=0
+local vise={gameui={phone={is_open=function() return k.phone end}},ui={on_hud=function(fn) hud=fn end,viewport_size=function() return 1920,1080 end,draw_line=function(s,t) fixture.dot={s,t} end},joaat=function(n) return table.find(ids,n) or n end,anim={
+ pose={is_available=function() return not fixture.noAPI end,
+ set_many=function(p,rows,o)
+  assert(p==player and #p==16 and o.ttl==180 and not o.additive and o.weight==1 and not locked and not render)
+  assert(not rows.skel_l_upperarm and not rows.skel_l_forearm and rows.skel_r_hand and rows.skel_r_upperarm and rows.skel_r_forearm and fixture.dict=='v3_mr01_rider079' and attached)
+  local n=0
+  for name,row in pairs(rows) do
+   n+=1;local u=row.rot;assert(math.abs(u.x^2+u.y^2+u.z^2+u.w^2-1)<.00001)
+   assert(not row.pos and not row.scale)
+  end
+  assert(n==3)
+  if fixture.fkRefuse then return false,'not_found' end
+  fixture.batch=rows;return true
+ end,
+ clear_all=function() fixture.batch=nil;return true end},
+ dict_exists=function(d) return not refuse and (d=='v3_mr01_rider071' or (fixture.addon and d=='v3_mr01_rider079')) end,
+ request_dict=function(d) if fixture.owned then assert(not fixture.alt and d=='v3_mr01_rider071' and d~=fixture.dict);fixture.alt=true;return true end;fixture.dict=d;fixture.owned=true;return true end,
+ has_dict_loaded=function(d) fixture.delay-=1;return fixture.owned and fixture.delay<0 end,
+ play=function(p,d,name,o)
+  assert(not o.filter and not o.secondary and not o.upper_body and not o.additive)
+  assert(o.block_ik)
+  assert(p==player and #p==16 and d==fixture.dict and fixture.owned and o.block_ik and o.ik_flags==1 and not o.auto_request)
+  assert(not o.hold_last_frame and o.loop and not o.secondary and o.blend_in>=.08 and o.blend_in<=.18)
+  if fixture.deny then return {status='unavailable'} end
+  table.insert(fixture.plays,name);fixture.clip=name;return {status='playing'}
+ end,
+ is_playing=function(p,d,n,flag) assert(flag==3 and p==player);return fixture.clip==n and not fixture.ignored end,
+ stop=function(p,d,n,blend) assert(p==player and d==fixture.dict and n~=nil and fixture.owned);fixture.stops+=1;if n==fixture.clip then fixture.clip=nil end;return true end,
+ release_dict=function(d) if d~=fixture.dict then assert(fixture.alt);fixture.alt=false;return true end;assert(fixture.owned and d==fixture.dict);fixture.owned=false;return true end},mm3_64=function(s) return s end,on_tick=function(f) tick=f end,on_unload=function(f) unload=f end,log=print,input={pad_type=function() return 'dualsense' end,pad_backend=function() return 'hid' end,pad_is_down=function(b) return k[b] end,pad_axis=function(b) return k[b] or 0 end,is_down=function(b) return k[b] end},native={call=function(n,s,p,a,b,z,out,...)
+ if p==passer or p==car then
+  if string.find(n,'::SET_') or string.find(n,'::DELETE') or string.find(n,'::CLEAR_') then scene.writes+=1 end
+ end
+ if n=='ENTITY::IS_ENTITY_A_VEHICLE' then return p==car end
+ if n=='ENTITY::IS_ENTITY_VISIBLE' then scene.read+=1;return not scene.hidden end
+ if n=='ENTITY::GET_ENTITY_ALPHA' then return if scene.hidden then 0 else 255 end
+ if n=='ENTITY::IS_ENTITY_ON_SCREEN' then return not scene.hidden end
+ if n=='CAMERA::CREATE_CAMERA_WITH_PARAMS' then
+  assert(p==0x019286A9 and s=='u32,v3,v3,f32,b,i32->i32');camTest.creates+=1;camTest.valid=true;return 44
+ elseif n=='CAMERA::CREATE_CAMERA' then assert(p==0x397ED48C);camTest.valid=true;camTest.creates+=1;return 45
+ elseif n=='CAMERA::RENDER_SCRIPT_CAMS' then assert(not a and b==0);if p then assert(camTest.active and camTest.valid);camTest.on+=1 end;render=p
+ elseif n=='CAMERA::SET_CAM_COORD' then camTest.x,camTest.y,camTest.z=a,b,z
+ elseif n=='CAMERA::SET_CAM_ROT' then camTest.pitch=a;camTest.yaw=z
+ elseif n=='CAMERA::SET_CAM_FOV' then camTest.fov=a
+ elseif n=='CAMERA::SET_CAM_ACTIVE' then camTest.active=a
+ elseif n=='CAMERA::IS_CAM_ACTIVE' then return camTest.active
+ elseif n=='CAMERA::IS_CAM_RENDERING' then return render and not camTest.other
+ elseif n=='CAMERA::DOES_CAM_EXIST' then return camTest.valid
+ elseif n=='CAMERA::DESTROY_CAM' then camTest.valid=false
+ elseif n=='CAMERA::GET_FINAL_RENDERED_CAM_COORD' then if camTest.fail or camTest.other or not render then return x,y-.45,1.7 end;return camTest.x,camTest.y,camTest.z
+ elseif n=='CAMERA::GET_FINAL_RENDERED_CAM_ROT' then return camTest.pitch or 0,0,camTest.yaw or 0
+ elseif n=='ANIMSCENE::_IS_CUTSCENE_PLAYING' then return camTest.cut
+ elseif n=='GRAPHICS::GET_SCREEN_COORD_FROM_WORLD_COORD' then if not render and (p-x)^2+(a-y)^2>100 then buffer.writef32(z,0,.5+((p-x)*math.cos(h)+(a-y)*math.sin(h))*.002);buffer.writef32(out,0,.5-(b-1.7)*.002) else buffer.writef32(out,0,.8-b*.27) end;return true
+ elseif n=='PAD::GET_CONTROL_UNBOUND_NORMAL' then assert(p==2 and s=='i32,u32->f32');return k[a] or 0
+ elseif n=='CAMERA::_CAM_SET_GAMEPLAY_RELATIVE_HEADING_AND_PITCH' then camTest.askYaw=p;camTest.askPitch=a;pitch=a
+ elseif n=='CAMERA::IS_SCREEN_FADED_IN' then return not k.faded
+ elseif n=='ENTITY::GET_ENTITY_FORWARD_VECTOR' then assert(p==weapon);return 0,1,0
+ elseif n=='WEAPON::_GET_CURRENT_PED_WEAPON_GUID' then assert(p==player and buffer.len(a)==16);buffer.writei32(a,0,72);return not k.noGuid
+ elseif n=='WEAPON::GET_AMMO_IN_CLIP_BY_INVENTORY_UID' then assert(p==player and buffer.readi32(b,0)==72);buffer.writei32(a,0,k.empty and 0 or 6)
+ elseif n=='PED::_SHOOT_TRIGGER_AT_COORDS' then
+  assert(p==player and s=='h,v3,i32,f32,i32,f32->' and out==1 and select(1,...)==-1 and select(2,...)==0 and select(3,...)==-1)
+  assert(k.LMB or k.RT);assert(k.RMB or k.LT);assert(not k.scoped and not k.shot and not k.loading and not k.unarmed and not k.air)
+  fixture.direct+=1;fixture.target={a,b,z}
+ elseif n=='PAD::DISABLE_CONTROL_ACTION' then assert(b==true and (string.find(a,'INPUT_MOVE') or a=='INPUT_SPRINT' or a=='INPUT_JUMP' or a=='INPUT_ATTACK'));blocked+=1
+ elseif n=='PAD::IS_CONTROL_PRESSED' then return k[a] or false
+ elseif n=='PAD::ENABLE_CONTROL_ACTION' then assert(s=='i32,u32->' and p==0);fixture.enabled[a]=true
+ elseif n=='CAMERA::IS_AIM_CAM_ACTIVE' then return k.scoped or false
+ elseif n=='WEAPON::IS_PED_ARMED' then assert(p==player and a==4);return not k.unarmed
+ elseif n=='WEAPON::IS_PED_WEAPON_READY_TO_SHOOT' then assert(p==player);return not k.notReady
+ elseif n=='ENTITY::IS_ENTITY_IN_AIR' then return k.air or false
+ elseif n=='PAD::SET_CONTROL_VALUE_NEXT_FRAME' then
+  assert(p==0 and a=='INPUT_ATTACK' and b==1 and s=='i32,u32,f32->b' and (k.LMB or k.RT) and not k.air and not k.loading and not k.shot and not k.TAB and k.scoped and not locked and not render)
+  fixture.fires+=1;return true
+ elseif n=='PED::IS_PED_SHOOTING' then return k.shot or false
+ elseif n=='PED::IS_PED_RELOADING' then return k.loading or false
+ elseif n=='ENTITY::IS_ENTITY_ATTACHED' then return attached
+ elseif n=='PED::SET_PED_MAX_MOVE_BLEND_RATIO' then locked=true
+ elseif n=='PED::_CLEAR_PED_MAX_MOVE_BLEND_RATIO' then locked=false
+ elseif n=='CAMERA::IS_GAMEPLAY_CAM_RENDERING' then return not render and not camTest.other
+ elseif n=='CAMERA::GET_GAMEPLAY_CAM_RELATIVE_PITCH' then return pitch
+ elseif n=='CAMERA::GET_GAMEPLAY_CAM_RELATIVE_HEADING' then return 0
+ elseif n=='ENTITY::IS_ENTITY_A_PED' or n=='PED::IS_PED_HUMAN' then return p==passer
+ elseif n=='ENTITY::IS_ENTITY_A_MISSION_ENTITY' then return protected
+ elseif n=='PED::SET_PED_LEG_IK_MODE' then assert(p==player and (a==2 or a==1) and s=='h,i32->');fixture.ik=a
+ elseif n=='ENTITY::SET_ENTITY_VELOCITY' then
+  if p==player then
+   assert(not attached and s=='h,v3->' and z==(fixture.vz or 0) and a*a+b*b<=49)
+   fixture.vx,fixture.vy=a,b;fixture.motion+=1
+  else assert(p==passer and b>0);impacts+=1 end
+ elseif n=='ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME' then return a
+ elseif n=='ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE' then return mockBone(a)
+ elseif n=='ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS' then return a,b,z
+ elseif n=='ENTITY::DOES_ENTITY_EXIST' then return not (scene.gone and p==car)
+ elseif n=='STREAMING::IS_MODEL_VALID' then return valid
+ elseif n=='STREAMING::HAS_MODEL_LOADED' then return available
+ elseif n=='MISC::GET_GAME_TIMER' then return t
+ elseif n=='PLAYER::PLAYER_PED_ID' then return player
+ elseif n=='ENTITY::IS_ENTITY_IN_WATER' then return water
+ elseif n=='ENTITY::GET_ENTITY_VELOCITY' then return fixture.vx,fixture.vy,fixture.vz or 0
+ elseif n=='ENTITY::GET_ENTITY_HEADING' then return h
+ elseif n=='ENTITY::SET_ENTITY_HEADING' then assert(p==77);h=a
+ elseif n=='ENTITY::GET_ENTITY_COORDS' then if p==player and attached and fixture.dx then return x+fixture.dx,y,1 end;if p==player and not attached and fixture.px then return fixture.px+(fixture.dx or 0),fixture.py,fixture.height or 1 end;return x,y,if p==player then 1 else 0
+ elseif n=='ENTITY::SET_ENTITY_COORDS_NO_OFFSET' then if p==player then assert(not attached and not render and out and select(1,...) and not select(2,...) and z==(fixture.height or 1));fixture.px,fixture.py=a,b;fixture.writes+=1 else assert(p==77);x,y=a,b;c+=1 end
+ elseif n=='ENTITY::ATTACH_ENTITY_TO_ENTITY' then assert(p==player and a==77 and b==-1);attached=true
+  fixture.ox=z;fixture.oy=out;fixture.z=select(1,...);fixture.count=(fixture.count or 0)+1
+ elseif n=='ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY' then if p==player then return attached end;return p==gear and a==player and scene.gear==true
+ elseif n=='ENTITY::GET_ENTITY_MODEL' then return '0x000000000000002A'
+ elseif n=='ENTITY::DETACH_ENTITY' then assert(p==player);fixture.detaches+=1;attached=false;fixture.px,fixture.py=x,y;fixture.vx,fixture.vy=0,0
+ elseif n=='MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD' then return true
+ elseif n=='SHAPETEST::START_SHAPE_TEST_LOS_PROBE' then return 1
+ elseif n=='WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX' then return if scene.armed then weapon else string.rep(string.char(0),16)
+ elseif n=='SHAPETEST::START_SHAPE_TEST_CAPSULE' then
+  local _,radius,mask,ignore,options=...
+  assert(s=='v3,v3,f32,i32,h,i32->i32' and radius==.32 and mask==31 and (ignore==player or ignore==weapon or ignore==gear) and options==7)
+  if ignore==weapon then return 4 end
+  if ignore==gear then return if b<1 then 5 else 6 end
+  if b>1 then scene.front=math.min(math.sqrt((p-x)^2+(a-y)^2),math.sqrt((z-x)^2+(out-y)^2))-radius end
+  if scene.noProbe then return 0 end
+  return if b<1 then 2 else 3
+ elseif n=='SHAPETEST::GET_SHAPE_TEST_RESULT' then
+  if p==1 then
+   if camTest.near then buffer.writei32(a,0,1);buffer.writef32(b,0,x);buffer.writef32(b,4,y-.6) end
+  else
+   if scene.pending and p==3 then return 1 end
+   if scene.bad then return 0 end
+   if scene.gear and p==3 then buffer.writei32(a,0,1);buffer.writestring(out,0,gear)
+   elseif (scene.real and p==3) or (scene.obscured and p==6) then buffer.writei32(a,0,1);buffer.writestring(out,0,crate)
+   elseif scene.hitRider and p==4 then
+    buffer.writei32(a,0,1);buffer.writestring(out,0,player);buffer.writef32(b,0,x+.21);buffer.writef32(b,4,y+.06);buffer.writef32(b,8,1.17)
+   elseif scene.armed and not scene.cleanUpper and p==3 then buffer.writei32(a,0,1);buffer.writestring(out,0,weapon)
+   elseif scene.crate and p==4 then buffer.writei32(a,0,1);buffer.writestring(out,0,crate)
+   elseif wall or (npc and p==3) or (scene.car and p==2) then
+    buffer.writei32(a,0,1)
+    if npc then buffer.writestring(out,0,passer) elseif scene.car then buffer.writestring(out,0,car) end
+   end
+  end
+  return 2 end
+ return false end}}
+"""
+tests="""
+local function go(keys,n)
+ k=keys;for i=1,n do
+  local delta=fixture.dt or 50
+  if fixture.px and not attached and not fixture.stuck then
+   fixture.px+=fixture.vx*(delta/1000);fixture.py+=fixture.vy*(delta/1000)
+  end
+  t+=delta;tick()
+ end
+end
+valid=false;go({NUMPAD5=true},1);assert(not rider);valid=true
+go({K=true,I=true},2);assert(not rider)
+go({NUMPAD5=true},3);assert(ready and attached)
+go({I=true},5);assert(y==0)
+go({},40);assert(not ride.noPose and ride.clip=='support' and ride.checked and #fixture.plays==1)
+assert(ride.camGood and ride.cam==44 and camTest.on==1 and math.abs(camTest.y+3.65)<.01 and math.abs(camTest.z-1.3815)<.01)
+local function projected(alt) return .5-.5*math.tan(math.atan2(alt-camTest.z,-camTest.y)-camTest.pitch)/math.tan(math.rad(camTest.fov*.5)) end
+assert(projected(0)<.86 and projected(2.05)>.1)
+render=false;camTest.active=false;go({},3);assert(ride.camGood and render and camTest.on==2 and camTest.creates==1)
+camTest.cut=true;go({},2);assert(not render and not camTest.valid);camTest.cut=false;go({},3);assert(ride.camGood)
+camTest.near=true;go({},3);assert(not render and not camTest.valid);camTest.near=false;go({},18);assert(ride.camGood and ride.dist==3.65)
+camTest.other=true;go({},3);assert(not ride.cam and render);camTest.other=false;render=false;go({},3);assert(ride.camGood)
+camTest.fail=true;go({},15);assert(ride.cam==45 and not ride.camGood);go({},20);assert(ride.normal and not render and attached and not camTest.valid)
+camTest.fail=false;go({NUMPAD0=true},1);go({},3);assert(ride.camGood and ride.cam==44);print('PASS rear framing, takeover, cutscene, wall, other cam, wrong rendered pose, retry')
+assert(ride.clip=='support')
+go({NUMPAD8=true},5);assert(ride.push>0 and ride.push<.24 and (ride.clip=='stroke' or ride.clip=='lift'))
+go({NUMPAD8=true},75);assert(ride.clip=='glide' and ride.checked and table.concat(fixture.plays,',')=='support,stroke,lift,raise,edge,over,seat,glide');print('PASS named clips, kick on movement, no frame-by-frame restart');assert(y>10 and math.abs(speed-25/3.6)<.001)
+local function endpoint(name,z,x)
+ assert(ride and ride.clip==name and not ride.blend and not ride.noPose and not ride.warned)
+ assert(math.abs(ride.height-z)<.00001 and math.abs(fixture.z-z)<.00001 and math.abs(fixture.ox-x)<.00001 and fixture.oy==-.036)
+end
+endpoint('glide',1.129,.005)
+local still=fixture.count;go({NUMPAD8=true},40);assert(still==fixture.count)
+go({NUMPAD2=true},46);endpoint('support',.985,-.006)
+assert(table.concat(fixture.plays,',')=='support,stroke,lift,raise,edge,over,seat,glide,out,clear,drop,land,support')
+print('PASS exact outgoing + landing sequence; no steady re-attach')
+local function frame(keys,ms) k=keys;t+=ms;tick() end
+local acc,brake={NUMPAD8=true},{NUMPAD2=true}
+for _,ms in ipairs({12,16,24,33,50,78}) do
+ local prev=fixture.z
+ for j=1,math.ceil(2100/ms) do frame(acc,ms);assert(fixture.z>=prev and fixture.z<1.130);prev=fixture.z end
+ endpoint('glide',1.129,.005)
+ for j=1,math.ceil(2600/ms) do frame(brake,ms);assert(fixture.z<=prev and fixture.z>.984);prev=fixture.z end
+ endpoint('support',.985,-.006)
+end
+print('PASS measured 070 offsets, six cadences, no floating after stops or height drift')
+for j=1,18 do
+ go(acc,j);go(brake,j+1);go(acc,3);go(brake,32);endpoint('support',.985,-.006)
+end
+print('PASS brake mid-push, restart during return, restore both feet')
+go(acc,72);endpoint('glide',1.129,.005)
+local old=c;tick();assert(old==c)
+go({NUMPAD4=true},5);assert(x<0 and h>0)
+go({NUMPAD6=true},6);assert(h<0)
+assert(render and locked and blocked>0);go({NUMPAD0=true},1);assert(not render);go({},1);go({NUMPAD0=true},1);assert(render);print('PASS camera toggle, signed 16B handle')
+npc=true;old=c;go({NUMPAD8=true},5);assert(ride.safety and speed==0 and c==old and ride.contact.kind=='pieton')
+scene.hidden=true;go({NUMPAD8=true},12);assert(not ride.contact and scene.read==2 and c==old);scene.hidden=false
+npc=false;go({NUMPAD8=true},5);assert(c==old and speed==0);go({},6);go({NUMPAD8=true},15);assert(c>old)
+scene.car=true;old=c;go({NUMPAD8=true},2);assert(ride.contact.kind=='vehicule' and ride.safety and c==old and speed==0)
+scene.car=false;scene.gone=true;go({},11);assert(not ride.contact and scene.read==3);scene.gone=false
+protected=true;npc=true;for j=1,12 do go(acc,1);assert(c==old);if ride.safety then break end end;assert(ride.safety and speed==0 and c==old);npc=false;protected=false;go({},6)
+wall=true;go({NUMPAD8=true},9);assert(c==old and attached and speed==0);wall=false;go({},6)
+scene.pending=true;go({NUMPAD8=true},4);assert(old==c);scene.pending=false;go({NUMPAD8=true},1);assert(c==old);go({},7)
+scene.bad=true;go({NUMPAD8=true},5);assert(old==c and speed==0);scene.bad=false;go({},7)
+scene.noProbe=true;go({NUMPAD8=true},6);assert(old==c and speed==0);scene.noProbe=false;go({},6)
+go({NUMPAD8=true},20);assert(c>old and speed>0 and attached and scene.writes==0 and impacts==0)
+print('PASS upper pedestrian / lower car, protected ped, wall, pending, invalid, retry, no foreign writes')
+go({NUMPAD2=true},40);assert(speed==0 and ride.clip=='support')
+go({NUMPAD5=true},1);assert(not render and not locked);assert(not attached and not rider and not fixture.clip and not fixture.owned)
+go({},1);go({NUMPAD5=true},3);water=true;go({},1);assert(not attached and not rider and not fixture.clip and not fixture.owned)
+water=false;available=false;old=c;go({NUMPAD5=true},1);go({},260);assert(c==old and not rider)
+refuse=true;available=true;busy=3;count=0;go({NUMPAD5=true},1);go({},85);assert(not attached and count==4 and not fixture.owned and not locked and not rider);go({NUMPAD8=true},20);assert(speed==0);print('PASS missing dictionary: no movement')
+busy=0;refuse=false;fixture.delay=200;go({NUMPAD5=true},5);go({},2);assert(fixture.owned and not fixture.clip);go({NUMPAD5=true},1);assert(not fixture.owned and not rider)
+fixture.delay=0;fixture.deny=true;go({},1);go({NUMPAD5=true},5);go({},8);assert(not rider and not fixture.owned and not locked and not attached)
+fixture.deny=false;fixture.ignored=true;fixture.plays={};go({NUMPAD5=true},3);go({},130);assert(#fixture.plays==1 and not rider and not fixture.clip and not fixture.owned)
+fixture.ignored=false;fixture.twisted='support';fixture.plays={};go({NUMPAD5=true,NUMPAD8=true},3);assert(ride and not ride.checked and speed==0 and ride.travel==0);old=c;go(acc,35);assert(not rider and not locked and not attached and not render and not fixture.clip and not fixture.owned and #fixture.plays==1 and c==old)
+print('PASS real 073 support coordinates: dismount before propulsion even with accelerator down')
+fixture.twisted='glide';go({NUMPAD5=true},3);go({},30);assert(ride.checked);go(acc,45);assert(c>old and not rider and not attached and not render and not locked and not fixture.clip and not fixture.owned and speed==0)
+old=c;go(acc,20);assert(c==old);fixture.twisted=nil
+print('PASS real 073 glide coordinates: dismount and stop, no auto-remount')
+fixture.ignored=false;fixture.offset=-.055;go({NUMPAD5=true},3);go({},35);assert(ride.trimmed.support and math.abs(ride.height-1.040)<.001)
+fixture.glideOffset=.023;go(acc,55);endpoint('glide',1.106,.005);go(brake,65);endpoint('support',1.040,-.006)
+print('PASS independent learned height corrections on transition back to rest')
+fixture.offset=0;go(acc,6);assert(ride.blend);unload('reload');assert(not fixture.clip and not fixture.owned)
+print('PASS delayed mount, refusal, invalid pose abort, trim only on matching shape, scoped cleanup')
+fixture.addon=true;fixture.offset=0;fixture.glideOffset=0;go({},3);local old=c
+for _,bad in ipairs({'T','cross','twist','feet'}) do
+ quarantine=false;fixture.bad=bad;fixture.twisted=if bad=='feet' then 'support' else nil
+ go({NUMPAD5=true,NUMPAD8=true},2);assert(ride.travel==0);old=c;go(acc,25);assert(c==old and not rider and not attached and not fixture.owned and quarantine and fixture.dict==FIT and not render)
+ fixture.twisted=nil;go({NUMPAD5=true},2);go({},24);assert(ride.checked and fixture.dict==BASE);go({NUMPAD5=true},1);go({},2)
+ print('PASS 079 rejects '..bad..' before propulsion; next mount 071')
+end
+quarantine=false;fixture.bad=nil;go({NUMPAD5=true,NUMPAD2=true},1);go({},25);assert(ride.checked and fixture.dict==BASE);go({NUMPAD5=true},1);go({},3)
+print('PASS manual fallback held at toggle')
+fixture.bad='T';go({NUMPAD5=true},1);go({},9);assert(ride.firstHands==false);fixture.bad=nil;go({},5);assert(ride.firstHands and not ride.checked);go({},6);assert(ride.checked and ride.validated);go({NUMPAD5=true},1);go({},3)
+print('PASS one transient T-pose requires two fresh good pairs')
+fixture.plays={};go({NUMPAD5=true,NUMPAD8=true},1);old=c;go(acc,9);assert(ride and ride.firstHands and not ride.checked and c==old and speed==0);go(acc,72);assert(ride.validated and ride.checked and ride.clip=='glide' and c>old and speed==25/3.6 and fixture.dict==FIT)
+go(brake,64);assert(ride.checked and ride.clip=='support' and speed==0)
+assert(table.concat(fixture.plays,',')=='support,stroke,lift,raise,edge,over,seat,glide,out,clear,drop,land,support')
+print('PASS 079 double-check, full push and brake cycle')
+go(acc,56);assert(ride.checked);fixture.bad='twist';go(acc,70);assert(not rider and quarantine and not fixture.owned and not attached and speed==0)
+print('PASS asymmetric wrists in glide stop ride')
+quarantine=false;fixture.bad=nil;go({NUMPAD5=true},1);go({},18);assert(ride.checked);unload('reload');assert(not fixture.owned and not fixture.clip)
+print('PASS reload releases only 079')
+
+local function mounted()
+ go({},2);go({NUMPAD5=true},1);go({},18);assert(ride.checked and ride.validated and render and attached and fixture.owned)
+end
+local function leave()
+ go({NUMPAD5=true},1);go({},2);assert(not rider and not attached and not fixture.owned and not fixture.alt and not fixture.batch and not render and not locked)
+end
+-- Replay the observed condition: RMB, ready=true, air=false, scoped=false,
+-- no shot injected. Only VALIDATE the request, never invent a hit or fired event.
+for _,v in ipairs({0,25}) do
+ mounted();if v>0 then go({Z=true},70) end
+ local sent=fixture.direct;local clips=#fixture.plays;local turn=fixture.detaches
+ camTest.yaw=h;camTest.pitch=0;go({Z=v>0,RMB=true},9);hud();assert(fixture.dot and ride.marker and ride.aimPoint)
+ local x0,y0=fixture.dot[1],fixture.dot[2];local old=fixture.batch.skel_r_upperarm.rot
+ go({Z=v>0,RMB=true,INPUT_LOOK_LR=.68,INPUT_LOOK_UD=-.42},6);hud()
+ assert(ride.armYaw<-.17 and ride.armPitch>.12 and fixture.dot[1]>x0+15 and fixture.dot[2]<y0-12)
+ assert(math.abs(old.x-fixture.batch.skel_r_upperarm.rot.x)+math.abs(old.y-fixture.batch.skel_r_upperarm.rot.y)>.035)
+ go({Z=v>0,RMB=true,LMB=true,INPUT_ATTACK=true},10)
+ assert(fixture.direct==sent+1 and not ride.shot and not ride.scope and ride.checked and attached)
+ assert((fixture.target[2]-ride.y)*math.cos(h)-(fixture.target[1]-ride.x)*math.sin(h)>0 and #fixture.plays==clips and fixture.detaches==turn)
+ go({Z=v>0,LT=true},5);go({Z=v>0,LT=true,RT=true},1);go({Z=v>0,LT=true},4)
+ assert(fixture.direct==sent+2 and math.abs(speed*3.6-v)<.01 and not ride.requestShot)
+ go({Z=v>0},1);assert(not ride.marker and not ride.aimPoint and not fixture.batch)
+ leave();print('PASS frozen rendered view + raw look moves dot and dominant hand; one request each mouse/pad, no fake shot',v)
+end
+mounted();camTest.pitch=0;camTest.yaw=h;go({LT=true},7);go({LT=true,RX=-.65,RY=-.4},9)
+assert(ride.armYaw>.15 and ride.armPitch<-.11)
+for _,side in ipairs({-1,1}) do
+ camTest.yaw=h+side*.79;camTest.pitch=side*.56;go({RMB=true},6)
+ assert(ride.aimPoint and math.abs(ride.armYaw)<=math.pi/4+.00001 and math.abs(ride.armPitch)<=math.rad(32)+.0001)
+ local tx,ty=ride.aimPoint[1]-ride.x,ride.aimPoint[2]-ride.y
+ local f=-tx*math.sin(h)+ty*math.cos(h);local cross=tx*math.cos(h)+ty*math.sin(h)
+ assert(f>.72 and math.abs(cross)<=f+.0001 and side*ride.armYaw>.74 and side*ride.armPitch>.51)
+ assert(math.abs(camTest.askYaw)<.65 and math.abs(camTest.askPitch)<.47)
+end
+local tries=fixture.direct;camTest.yaw=h+math.pi;go({RMB=true,LMB=true},7);assert(ride.aimPoint==nil and fixture.direct==tries)
+camTest.yaw=h;camTest.pitch=0;go({RMB=true,LMB=true},6);assert(fixture.direct==tries);leave();print('PASS right stick input, both boundaries, reject behind and no late shot')
+for _,mode in ipairs({'faded','empty','air','loading','notReady','unarmed','phone','scoped','shot','TAB'}) do
+ mounted();local sent=fixture.direct;go({RMB=true,LMB=true,[mode]=true},8);go({RMB=true},4);assert(fixture.direct==sent);leave()
+end
+print('PASS no unscoped dispatch during transitions, native shooting, wheel, reload, empty, phone, air or disabled weapon')
+mounted();local sent=fixture.direct;go({LMB=true},9);assert(fixture.direct==sent);go({RMB=true},8);go({RMB=true,LMB=true,noGuid=true},5);assert(fixture.direct==sent+1);leave();print('PASS no blind shot, GUID unavailable never writes ammo')
+mounted();scene.armed=true;camTest.pitch=0;camTest.yaw=h;go({RMB=true},15);assert(ride.wristFix and fixture.batch.skel_r_hand and not fixture.batch.skel_l_hand);scene.armed=nil;leave();print('PASS grip feedback on stable weapon; no left arm override')
+for _,v in ipairs({0,25}) do
+ mounted();if v>0 then go({Z=true},70) end
+ local original=fixture.clip;local det=fixture.detaches;local stops=fixture.stops;local count=#fixture.plays
+ go({RMB=true,Z=v>0},32);assert(ride.aimNote and ride.checked and ride.clip==original and fixture.batch and ride.armOwned)
+ local q=fixture.batch.skel_r_upperarm.rot;camTest.yaw=h+.41;camTest.pitch=.36
+ go({RMB=true,scoped=true,Z=v>0,LMB=true,shot=true},8);assert(ride.scope and ride.shot and ride.checked and fixture.batch)
+ local d=fixture.batch.skel_r_upperarm.rot;assert(math.abs(q.x-d.x)+math.abs(q.y-d.y)+math.abs(q.z-d.z)>.05)
+ go({RMB=true,scoped=true,Z=v>0,R=true,loading=true},28);assert(ride.clip==original and ride.checked and attached and fixture.detaches==det and fixture.stops==stops and #fixture.plays==count and not fixture.batch)
+ go({Z=v>0},34);assert(ride.checked and not ride.gun and not fixture.batch and fixture.clip==original and #fixture.plays==count);leave();print('PASS arm rotations change with camera, no STOP or PLAY on aim/shot/reload/release',v)
+end
+mounted();go({RMB=true,unarmed=true},10);assert(not fixture.batch and ride.checked);go({RMB=true},9);assert(fixture.batch);go({TAB=true},1);assert(not fixture.batch and ride.checked);leave();print('PASS unarmed and weapon wheel keep resting arms')
+mounted();go({RMB=true},9);assert(fixture.batch);fixture.air087=true;go({RMB=true},4);assert(not rider and not fixture.batch and not attached and not quarantine);fixture.air087=nil;print('PASS actual 087 off-axis coordinates release safely')
+mounted();fixture.air086=true;go({RMB=true,scoped=true},4);assert(not rider and not fixture.batch and not attached and not quarantine);fixture.air086=nil;print('PASS measured 086 off-axis pose stops safely')
+
+
+
+
+
+
+
+
+for _,v in ipairs({14.9,22.6,25}) do
+ mounted();go({Z=true},70);local beforeShot=fixture.detaches;scene.armed=true;scene.hitRider=true;scene.cleanUpper=true
+ fixture.dt=17;speed=v/3.6
+ go({Z=true,RMB=true,scoped=true,LMB=true,shot=true},44)
+ assert(ride.selfNoted and not ride.safety and speed>=v/3.6 and ride.actual>3.9 and fixture.detaches==beforeShot and attached and ride.checked and ride.shot)
+ scene.cleanUpper=nil;go({Z=true,RMB=true,scoped=true},10);assert(ride.weaponProbe and not ride.safety and speed>=v/3.6)
+ scene.car=true;go({Z=true,RMB=true,scoped=true},2);assert(speed==0 and ride.safety and ride.contact.kind=='vehicule' and attached and fixture.detaches==beforeShot)
+ scene.car=nil;scene.hitRider=nil;scene.armed=nil;fixture.dt=nil;go({RMB=true,scoped=true},25);assert(ride.clip=='support' and ride.checked and attached);leave();print('PASS replay third probe self and simultaneous vehicle',v)
+end
+mounted();local beforeStop=fixture.detaches;go({RMB=true,scoped=true,LMB=true,shot=true},20);assert(ride.shot and attached and fixture.detaches==beforeStop and ride.clip=='support' and ride.checked and fixture.batch);go({RMB=true,scoped=true,Z=true},40);assert(ride.clip=='glide' and ride.checked and fixture.detaches==beforeStop);leave();print('PASS stationary shot then acceleration without detach')
+for _,v in ipairs({0,25}) do
+ mounted();if v>0 then go({Z=true},70) end
+ go({RMB=true,scoped=true,Z=v>0},6);assert(fixture.batch);fixture.air085=true
+ go({RMB=true,scoped=true,Z=v>0},4);assert(not rider and not fixture.batch and not attached and not quarantine);fixture.air085=nil;print('PASS measured 085 inverted feet stop with arm cleanup',v)
+end
+
+
+
+
+
+mounted();go({Z=true},70);go({Z=true,RMB=true,scoped=true},4);assert(scene.front>.38);scene.gear=true;go({Z=true,RMB=true,scoped=true,LMB=true,shot=true},8);assert(ride.gear==gear and ride.extraProbe==gear and speed==25/3.6 and ride.actual>0 and not ride.safety)
+scene.obscured=true;go({Z=true,RMB=true,scoped=true},3);assert(ride.safety and speed==0 and ride.lastBlock==crate);scene.gear=nil;scene.obscured=nil;leave();print('PASS linked object excludes only gear and checks behind')
+mounted();go({Z=true},70);go({Z=true,RMB=true,scoped=true},4);scene.real=true;go({Z=true,RMB=true,scoped=true,LMB=true,shot=true},3);assert(ride.safety and speed==0 and ride.lastBlock==crate);scene.real=nil;leave();print('PASS unknown object still brakes during shooting')
+mounted();local head=h;go({Z=true,Q=true},30);assert(speed>0 and h>head and ride.clip=='glide');head=h;go({D=true,Z=true},25);assert(h<head and speed>5)
+go({S=true,Z=true},38);assert(speed==0);go({},30);assert(ride.checked and ride.clip=='support');head=h;go({W=true,A=true},42);assert(h>head and speed>4);leave()
+print('PASS ZQSD + WASD, brake priority, rest')
+go({LS=true,LB=true,DPAD_LEFT=true},3);assert(not rider);go({},1)
+go({LS=true,DPAD_LEFT=true},23);assert(ride.checked and attached);go({LX=.11,LY=.10},15);assert(speed==0);head=h
+go({LX=-.45,LY=.58},80);assert(h>head and speed>3 and speed<4);head=h;go({LX=1,LY=1},60);assert(h<head and speed==25/3.6);go({LY=-1},55);assert(speed==0 and ride.checked)
+go({LS=true,DPAD_LEFT=true},2);assert(not rider);go({},2);print('PASS pad mount chord, no LB conflict, deadzone, analog speed, left right and brake')
+mounted();go({TAB=true},20);assert(ride.gun and attached and fixture.clip=='support' and fixture.owned and not fixture.batch and not locked and not render and fixture.enabled.INPUT_SELECT_WEAPON and fixture.writes==0)
+go({},26);assert(not ride.gun and attached and ride.checked and render and ride.clip=='support' and not fixture.batch);print('PASS weapon wheel stationary and automatic restore')
+go({RMB=true},2);go({RMB=true,LMB=true,scoped=true,shot=true},6);assert(ride.gun and ride.shot and ride.scope and fixture.enabled.INPUT_ATTACK and fixture.enabled.INPUT_AIM)
+go({R=true},1);go({loading=true},48);assert(ride.gun and ride.loading and fixture.enabled.INPUT_RELOAD);go({},25);assert(ride.checked and attached and render);leave()
+print('PASS aim shot reload observation and release timing')
+mounted();go({Z=true},50);old=c;go({LY=1,LB=true},10);assert(ride.gun and not render and attached and ride.carried and c>old);old=c;head=h
+go({LT=true,RT=true,LX=.4,LY=1},25);assert(c>old and h<head and speed>2.8 and fixture.writes==0 and fixture.motion==0 and ride.actual>2.65 and ride.gun and not render)
+go({LY=1},54);assert(ride.checked and attached and ride.clip=='glide' and speed==25/3.6 and render)
+go({B=true},2);assert(ride.action=='recharge' and ride.gun);leave();print('PASS running pad wheel, aim, fire, steer, glide recovery, unload')
+mounted();go({Z=true},26);go({LMB=true,Z=true},6);wall=true;go({LMB=true,Z=true},6);assert(speed==0 and ride.safety and ride.gun);local writes=fixture.writes;go({LMB=true,Z=true},4);assert(speed==0 and writes==fixture.writes);wall=false;go({},30);assert(ride.checked);leave();print('PASS obstacle brake in native mode')
+mounted();go({INPUT_SELECT_WEAPON=true},2);assert(ride.gun);fixture.dx=1.2;writes=fixture.writes;go({Z=true,LT=true},1);assert(not rider and writes==fixture.writes and not locked and not attached);fixture.dx=nil;print('PASS native action and no snapping distant player')
+mounted();go({NUMPAD0=true},1);go({RT=true},2);go({},32);assert(ride.checked and ride.normal and not render);go({LB=true},1);unload('reload');assert(not fixture.owned and not rider and not attached and not render and not locked);print('PASS manual camera preference and gun reload cleanup')
+mounted();go({RMB=true},4);fixture.bad='T';go({},27);assert(not rider and not quarantine and not fixture.owned);fixture.bad=nil;print('PASS invalid restore dismount without losing 079')
+mounted();go({RMB=true,scoped=true},10);assert(ride.clip=='support' and ride.checked and attached and fixture.batch and not locked)
+local sent=fixture.fires;go({RMB=true,scoped=true,LMB=true},9);assert(fixture.fires==sent+1);go({RMB=true,scoped=true},1);go({RMB=true,scoped=true,LMB=true,INPUT_ATTACK=true},6);assert(fixture.fires==sent+1)
+go({RMB=true,scoped=true},1);go({RMB=true,scoped=true,LMB=true,shot=true},2);go({RMB=true,scoped=true,LMB=true},3);assert(fixture.fires==sent+1);leave();assert(not fixture.batch);print('PASS one missing click relay; no duplicate of native press/shot')
+mounted();go({LT=true,scoped=true},9);sent=fixture.fires;go({RT=true,LT=true,scoped=true,air=true},2);go({RT=true,LT=true,scoped=true,notReady=true},2);go({RT=true,LT=true,scoped=true,unarmed=true},2);assert(fixture.fires==sent);go({RT=true,LT=true,scoped=true},3);assert(fixture.fires==sent+1);leave();print('PASS held pad trigger after landing and readiness')
+mounted();sent=fixture.fires;go({TAB=true,LMB=true,scoped=true},10);go({LMB=true,scoped=true},9);assert(fixture.fires==sent);go({RMB=true},2);go({LMB=true,scoped=true,loading=true},2);go({LMB=true,scoped=true},6);assert(fixture.fires==sent);go({RMB=true},2);go({LMB=true,scoped=true,notReady=true},1);go({RMB=true,scoped=true},8);assert(fixture.fires==sent);leave();print('PASS no wheel, reload or released click relay')
+mounted();go({Z=true},50);fixture.height=1.074;go({Z=true,RMB=true},12);assert(ride.clip and fixture.batch and ride.checked and fixture.batch and not locked);old=c;go({Z=true},54);assert(c>=old+49 and not fixture.batch and attached and ride.checked and locked and speed==25/3.6);fixture.height=nil;leave();print('PASS continuous 079 glide, ankles checked, no reattachment stall')
+mounted();go({RMB=true},10);go({Z=true,RMB=true,scoped=true},22);assert(ride.clip and fixture.batch and ride.dict==FIT);go({S=true,RMB=true,scoped=true},36);assert(speed==0 and ride.clip=='support' and ride.checked and fixture.batch);unload('reload');assert(not fixture.batch and not rider);print('PASS arms only, grounded push-off and landing, TTL cleanup')
+for _,fault in ipairs({'fkRefuse','noAPI'}) do mounted();fixture[fault]=true;go({RMB=true},12);assert(ride.gun and ride.armFault and not fixture.batch and ride.clip=='support' and ride.checked);go({},25);assert(ride.checked and not quarantine);fixture[fault]=nil;leave();print('PASS arm API failure keeps 079: '..fault) end
+mounted();go({Z=true},70);assert(speed==25/3.6);fixture.dt=20;fixture.vz=.041
+local det=fixture.detaches
+for i=1,55 do
+ local prev=speed;local ox,oy=x,y;go({Z=true,RMB=true,scoped=true},1)
+ assert(ride and ride.gun and attached and ride.carried and speed<=prev+.0001 and speed>=prev-.14)
+ assert(math.sqrt((x-ox)^2+(y-oy)^2)>.053 and fixture.detaches==det and not render and not locked and fixture.batch and ride.clip)
+end
+assert(speed==25/3.6 and fixture.writes==0 and fixture.motion==0 and ride.actual>2.7)
+go({Z=true,RMB=true,scoped=true,LMB=true,INPUT_ATTACK=true,shot=true},2);assert(ride.shot and ride.scope and ride.actual>2.7)
+fixture.dt=nil;fixture.vz=nil;leave();assert(fixture.vx==0 and fixture.vy==0);print('PASS 50fps RMB with zero engine velocity: every frame moves, no detach, XY confirms travel')
+mounted();go({W=true,RMB=true,LMB=true,notReady=true},38);assert(speed>4 and ride.actual>3);go({W=true,RMB=true,scoped=true},32);assert(speed==25/3.6);go({W=true},56);assert(ride.checked and speed==25/3.6);leave();print('PASS no artificial slow when weapon unready')
+mounted();go({W=true},52);go({RMB=true,Z=true,scoped=true},8);local sx,sy=x,y;attached=false;go({RMB=true,Z=true,scoped=true},1);assert(not rider and x==sx and y==sy and fixture.writes==0 and not fixture.batch);print('PASS attachment loss stops before next commanded displacement')
+mounted();go({Z=true},75);det=fixture.detaches;go({RMB=true,scoped=true},15);assert(ride.carried and attached and ride.actual>2.6 and fixture.detaches==det);go({RMB=true,S=true,scoped=true},32);assert(ride.gun and speed==0 and attached and ride.carried and fixture.detaches==det);go({RMB=true,scoped=true},19);assert(ride.clip=='support' and ride.checked);go({RMB=true,scoped=true,Z=true},28);assert(ride.carried and attached and ride.actual>2);leave();print('PASS release Z during right click coasts, brake to stationary aim then restart')
+mounted();go({W=true},60);det=fixture.detaches;go({W=true,RMB=true},25);assert(ride.aimNote and attached and ride.actual>2.6 and fixture.detaches==det);go({W=true},32);assert(attached and ride.checked and not ride.gun and fixture.detaches==det);leave();print('PASS no forced stop on missing aim confirmation or release')
+mounted();go({NUMPAD8=true},60);det=fixture.detaches;go({NUMPAD8=true,RMB=true,scoped=true},25);sent=fixture.fires;go({NUMPAD8=true,RMB=true,scoped=true,LMB=true},8);assert(fixture.fires==sent+1 and attached and fixture.detaches==det and ride.actual>2.6);leave();print('PASS numpad carry and single click bridge while attached')
+mounted();fixture.groundIK=true;go({W=true},50);go({W=true,RMB=true,scoped=true},32);assert(ride.checked and fixture.batch and fixture.ik==1 and speed==25/3.6);go({Z=true},26);assert(fixture.ik==1 and not fixture.batch and ride.checked);leave();print('PASS rolling pose no longer uses rejected 083 ground FK')
+mounted();fixture.rejectIK=true;go({RMB=true,scoped=true},35);assert(ride.clip=='support' and ride.checked and fixture.ik==1 and fixture.batch);leave();fixture.rejectIK=nil;fixture.groundIK=nil;print('PASS support measured right foot down without IK')
+mounted();go({W=true},50);go({Z=true,RMB=true},18);fixture.bad='aim';go({Z=true},17);assert(ride and ride.returning and not ride.checked);fixture.bad=nil;go({Z=true},7);assert(ride and not ride.returning and ride.checked);leave();print('PASS delayed arm return with feet on target')
+mounted();go({Z=true},70);go({Z=true,RMB=true,scoped=true},2);scene.armed=true;go({Z=true,RMB=true,scoped=true,LMB=true,shot=true},40);assert(speed==25/3.6 and ride.weaponProbe and not ride.safety and ride.checked and fixture.batch and ride.shot);scene.crate=true;go({Z=true,RMB=true,scoped=true},3);assert(ride.safety and speed==0 and attached and fixture.batch);scene.armed=nil;scene.crate=nil;leave();print('PASS own weapon + second sweep blocks crate behind it')
+mounted();go({W=true},55);fixture.denyLeg=true;go({W=true,RMB=true,scoped=true},17);assert(ride.clip=='glide' and fixture.batch and speed==25/3.6 and ride.scope);fixture.denyLeg=nil;leave();print('PASS no second leg task')
+mounted();go({W=true},55);go({W=true,RMB=true,scoped=true},5);fixture.ignored=true;go({W=true,RMB=true,scoped=true},20);assert(not rider and not attached and not fixture.batch and not quarantine);fixture.ignored=false;print('PASS lost stance: clean dismount instead of standing on asphalt')
+mounted();go({Z=true},65);go({Z=true,RMB=true,scoped=true},15);assert(fixture.batch);go({Z=true,RMB=true,LMB=true,scoped=true,notReady=true},25);assert(fixture.batch and ride.checked and ride.armOwned and attached and speed==25/3.6);leave();print('PASS cooldown cannot remove seat')
+mounted();go({Z=true},65);go({Z=true,RMB=true,scoped=true},18);assert(fixture.batch);unload('reload');assert(not fixture.batch and not fixture.owned and not fixture.alt and not rider and not attached);print('PASS reload cleans both dictionaries')
+mounted();go({Z=true,RMB=true},15);wall=true;go({Z=true,RMB=true},4);assert(speed==0 and fixture.vx==0 and fixture.vy==0 and ride.safety);wall=false;leave();print('PASS physical braking on both axes')
+busy=100;count=0;go({NUMPAD5=true},1);go({},250);assert(not rider and count==10)
+print('PASS numpad, mount direction, steering, braking, obstacle, cleanup, timeout, retries')
+"""
+script=(Path(__file__).resolve().parent/'scripts/monoroue.luau').read_text(encoding='utf-8')
+with NamedTemporaryFile(mode='w',suffix='.luau',delete=False) as f:
+    f.write(mock + script + tests)
+try: run([argv[1],f.name],check=True)
+finally: Path(f.name).unlink()

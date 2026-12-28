@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+*.blend*
+*.log
+*.bak
+*.zip
+*.rpf
+*.zdr
+*.ztyp
+*.#*
+.env*
+.data/
+.donor/
+donor*/
+local*/
+out*/
+.venv/

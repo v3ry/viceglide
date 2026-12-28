@@ -1,0 +1,2238 @@
+{
+ "dict": "v3_mr01_rider079",
+ "fps": 30,
+ "clips": [
+  {
+   "name": "support",
+   "frames": 31,
+   "tracks": [
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneTranslation",
+     "keyframes": [
+      [
+       -0.018500487,
+       0.011684518,
+       -0.128529698
+      ]
+     ]
+    },
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.707106781,
+       0.0,
+       0.707106781
+      ]
+     ]
+    },
+    {
+     "bone": "skel_root",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.041519467,
+       0.02187272,
+       0.26629391,
+       0.96274881
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       -0.589660929,
+       0.807650908
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.028991959,
+       -0.016574467,
+       0.804925499,
+       0.592435392
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.035218691,
+       -0.102761172,
+       0.098040773,
+       0.989235964
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       -0.0,
+       -0.253863585,
+       0.967240032
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.046918599,
+       0.087103302,
+       0.66232738,
+       0.74265342
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.093207763,
+       -0.622563931,
+       0.035738219,
+       0.77617604
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.190808995,
+       0.981627183
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.09329825,
+       0.622633154,
+       0.035685304,
+       0.776112074
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.190808995,
+       0.981627183
+      ]
+     ]
+    }
+   ],
+   "root_space": "native"
+  },
+  {
+   "name": "stroke",
+   "frames": 31,
+   "tracks": [
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneTranslation",
+     "keyframes": [
+      [
+       -0.018500487,
+       0.011684518,
+       -0.128529698
+      ]
+     ]
+    },
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.707106781,
+       0.0,
+       0.707106781
+      ]
+     ]
+    },
+    {
+     "bone": "skel_root",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.041519467,
+       0.02187272,
+       0.26629391,
+       0.96274881
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       -0.589660929,
+       0.807650908
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.028991959,
+       -0.016574467,
+       0.804925499,
+       0.592435392
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.042004653,
+       -0.106558515,
+       0.028928016,
+       0.992997514
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.0,
+       -0.0,
+       -0.236040783,
+       0.97174315
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.042469349,
+       0.096483278,
+       0.681626814,
+       0.724066446
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.0,
+       0.0,
+       0.231616198,
+       0.972807245
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.09061488,
+       -0.609516137,
+       0.036205438,
+       0.786745313
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.090706362,
+       0.609586344,
+       0.036153876,
+       0.786682746
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    }
+   ],
+   "root_space": "native"
+  },
+  {
+   "name": "lift",
+   "frames": 31,
+   "tracks": [
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneTranslation",
+     "keyframes": [
+      [
+       -0.016650438,
+       0.013437196,
+       -0.114508277
+      ]
+     ]
+    },
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.707106781,
+       0.0,
+       0.707106781
+      ]
+     ]
+    },
+    {
+     "bone": "skel_root",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.041514521,
+       0.022455012,
+       0.252815311,
+       0.966362631
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.0,
+       -0.0,
+       -0.56674007,
+       0.823896652
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.028480122,
+       -0.018154498,
+       0.796457005,
+       0.60375122
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.035666529,
+       -0.113641512,
+       0.082764255,
+       0.989425886
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       -0.368057065,
+       0.929803203
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.031989144,
+       0.105646338,
+       0.716939287,
+       0.688341197
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.264069192,
+       0.964503739
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.09061488,
+       -0.609516137,
+       0.036205438,
+       0.786745313
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.090706362,
+       0.609586344,
+       0.036153876,
+       0.786682746
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    }
+   ],
+   "root_space": "native"
+  },
+  {
+   "name": "raise",
+   "frames": 31,
+   "tracks": [
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneTranslation",
+     "keyframes": [
+      [
+       -0.012950341,
+       0.016942551,
+       -0.086465433
+      ]
+     ]
+    },
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.707106781,
+       0.0,
+       0.707106781
+      ]
+     ]
+    },
+    {
+     "bone": "skel_root",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.041651987,
+       0.02342136,
+       0.223912436,
+       0.973437092
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       -0.0,
+       -0.516309368,
+       0.856402147
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.027333092,
+       -0.021201227,
+       0.777810868,
+       0.627545746
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.026533505,
+       -0.11917052,
+       0.156264423,
+       0.980140699
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       -0.0,
+       -0.491409927,
+       0.870928403
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.027300109,
+       0.110278134,
+       0.765885036,
+       0.632861398
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.251992579,
+       0.967729167
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.09061488,
+       -0.609516137,
+       0.036205438,
+       0.786745313
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.090706362,
+       0.609586344,
+       0.036153876,
+       0.786682746
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    }
+   ],
+   "root_space": "native"
+  },
+  {
+   "name": "edge",
+   "frames": 31,
+   "tracks": [
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneTranslation",
+     "keyframes": [
+      [
+       -0.008695229,
+       0.02097371,
+       -0.054216164
+      ]
+     ]
+    },
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.707106781,
+       0.0,
+       0.707106781
+      ]
+     ]
+    },
+    {
+     "bone": "skel_root",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.042065878,
+       0.024171081,
+       0.186384843,
+       0.981278203
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.0,
+       0.0,
+       -0.448457158,
+       0.893804328
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.025771121,
+       -0.02455451,
+       0.752628598,
+       0.65748241
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.025924171,
+       -0.110507686,
+       0.176151537,
+       0.977796822
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.0,
+       -0.0,
+       -0.49730103,
+       0.867578057
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.027176036,
+       0.100552385,
+       0.774470764,
+       0.623975734
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.227723127,
+       0.973725925
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.09061488,
+       -0.609516137,
+       0.036205438,
+       0.786745313
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.090706362,
+       0.609586344,
+       0.036153876,
+       0.786682746
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    }
+   ],
+   "root_space": "native"
+  },
+  {
+   "name": "over",
+   "frames": 31,
+   "tracks": [
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneTranslation",
+     "keyframes": [
+      [
+       -0.004440117,
+       0.025004869,
+       -0.021966894
+      ]
+     ]
+    },
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.707106781,
+       0.0,
+       0.707106781
+      ]
+     ]
+    },
+    {
+     "bone": "skel_root",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.042801429,
+       0.024427332,
+       0.14160162,
+       0.988696275
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       -0.0,
+       -0.364441574,
+       0.931226256
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.023847137,
+       -0.027810607,
+       0.721167449,
+       0.691791438
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.033462445,
+       -0.076172737,
+       0.163703711,
+       0.982994951
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.0,
+       -0.0,
+       -0.430243727,
+       0.902712765
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.011803243,
+       0.069075718,
+       0.745331002,
+       0.663001452
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.216998581,
+       0.976171919
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.09061488,
+       -0.609516137,
+       0.036205438,
+       0.786745313
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.090706362,
+       0.609586344,
+       0.036153876,
+       0.786682746
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    }
+   ],
+   "root_space": "native"
+  },
+  {
+   "name": "seat",
+   "frames": 31,
+   "tracks": [
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneTranslation",
+     "keyframes": [
+      [
+       -0.00151704,
+       0.027774099,
+       0.000186952
+      ]
+     ]
+    },
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.707106781,
+       0.0,
+       0.707106781
+      ]
+     ]
+    },
+    {
+     "bone": "skel_root",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.043563672,
+       0.024167255,
+       0.103247,
+       0.993407372
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.0,
+       -0.0,
+       -0.290273482,
+       0.956943732
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.022184256,
+       -0.030054677,
+       0.693017562,
+       0.719952244
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.041216648,
+       -0.039706316,
+       0.122398408,
+       0.990829565
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.0,
+       0.0,
+       -0.330202992,
+       0.943909945
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.011008105,
+       0.040896218,
+       0.708693234,
+       0.704244432
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.09061488,
+       -0.609516137,
+       0.036205438,
+       0.786745313
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.090706362,
+       0.609586344,
+       0.036153876,
+       0.786682746
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    }
+   ],
+   "root_space": "native"
+  },
+  {
+   "name": "glide",
+   "frames": 31,
+   "tracks": [
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneTranslation",
+     "keyframes": [
+      [
+       -0.0,
+       0.029211295,
+       0.011684518
+      ]
+     ]
+    },
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.707106781,
+       0.0,
+       0.707106781
+      ]
+     ]
+    },
+    {
+     "bone": "skel_root",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.044088822,
+       0.023791234,
+       0.078709138,
+       0.995637999
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       -0.241929605,
+       0.970293804
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.021127061,
+       -0.031259087,
+       0.674427441,
+       0.737376527
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.044088822,
+       -0.023791234,
+       0.078709138,
+       0.995637999
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.0,
+       -0.0,
+       -0.241929605,
+       0.970293804
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.021127061,
+       0.031259087,
+       0.674427441,
+       0.737376527
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.09061488,
+       -0.609516137,
+       0.036205438,
+       0.786745313
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.090706362,
+       0.609586344,
+       0.036153876,
+       0.786682746
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    }
+   ],
+   "root_space": "native"
+  },
+  {
+   "name": "out",
+   "frames": 31,
+   "tracks": [
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneTranslation",
+     "keyframes": [
+      [
+       -0.002405063,
+       0.026932814,
+       -0.00654333
+      ]
+     ]
+    },
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.707106781,
+       0.0,
+       0.707106781
+      ]
+     ]
+    },
+    {
+     "bone": "skel_root",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.043303166,
+       0.02429834,
+       0.115870248,
+       0.992022435
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.0,
+       0.0,
+       -0.3148845,
+       0.949129997
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.022731109,
+       -0.029366814,
+       0.702404519,
+       0.710808539
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.036791771,
+       -0.05832111,
+       0.160040171,
+       0.984699019
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       -0.0,
+       -0.400999281,
+       0.916078368
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.001162688,
+       0.054087721,
+       0.733890219,
+       0.677110267
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.09061488,
+       -0.609516137,
+       0.036205438,
+       0.786745313
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.090706362,
+       0.609586344,
+       0.036153876,
+       0.786682746
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    }
+   ],
+   "root_space": "native"
+  },
+  {
+   "name": "clear",
+   "frames": 31,
+   "tracks": [
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneTranslation",
+     "keyframes": [
+      [
+       -0.007770204,
+       0.021850049,
+       -0.047205453
+      ]
+     ]
+    },
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.707106781,
+       0.0,
+       0.707106781
+      ]
+     ]
+    },
+    {
+     "bone": "skel_root",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.042195599,
+       0.024274807,
+       0.17740834,
+       0.982932625
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       -0.431865675,
+       0.901937935
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.025389155,
+       -0.025267685,
+       0.746444601,
+       0.6644828
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.023606037,
+       -0.105716351,
+       0.207839275,
+       0.972146925
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.0,
+       -0.0,
+       -0.486173454,
+       0.873862331
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.032047408,
+       0.093094878,
+       0.75915817,
+       0.643416801
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.09061488,
+       -0.609516137,
+       0.036205438,
+       0.786745313
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.090706362,
+       0.609586344,
+       0.036153876,
+       0.786682746
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    }
+   ],
+   "root_space": "native"
+  },
+  {
+   "name": "drop",
+   "frames": 31,
+   "tracks": [
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneTranslation",
+     "keyframes": [
+      [
+       -0.012765336,
+       0.017117819,
+       -0.085063291
+      ]
+     ]
+    },
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.707106781,
+       0.0,
+       0.707106781
+      ]
+     ]
+    },
+    {
+     "bone": "skel_root",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.041664122,
+       0.023462412,
+       0.222387833,
+       0.973785021
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.0,
+       -0.0,
+       -0.513603108,
+       0.858027883
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.027271018,
+       -0.021350027,
+       0.776809073,
+       0.628783056
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.022746518,
+       -0.111933311,
+       0.202593346,
+       0.972578771
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.0,
+       0.0,
+       -0.469740453,
+       0.882804569
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.037445617,
+       0.098171061,
+       0.749543473,
+       0.653563196
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.09061488,
+       -0.609516137,
+       0.036205438,
+       0.786745313
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.090706362,
+       0.609586344,
+       0.036153876,
+       0.786682746
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    }
+   ],
+   "root_space": "native"
+  },
+  {
+   "name": "land",
+   "frames": 31,
+   "tracks": [
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneTranslation",
+     "keyframes": [
+      [
+       -0.016465433,
+       0.013612463,
+       -0.113106134
+      ]
+     ]
+    },
+    {
+     "bone": "skel_pelvis",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.707106781,
+       0.0,
+       0.707106781
+      ]
+     ]
+    },
+    {
+     "bone": "skel_root",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.041516708,
+       0.022509689,
+       0.251434994,
+       0.966721325
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       -0.564370681,
+       0.825521493
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.028426788,
+       -0.018310288,
+       0.795581553,
+       0.604902177
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_thigh",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.029735558,
+       -0.106647049,
+       0.146681716,
+       0.9829683
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_calf",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.0,
+       0.0,
+       -0.354677041,
+       0.934988875
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_foot",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.042751879,
+       0.091761018,
+       0.702993482,
+       0.703954797
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_toe0",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.208204363,
+       0.978085345
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.09061488,
+       -0.609516137,
+       0.036205438,
+       0.786745313
+      ]
+     ]
+    },
+    {
+     "bone": "skel_l_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_upperarm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       -0.090706362,
+       0.609586344,
+       0.036153876,
+       0.786682746
+      ]
+     ]
+    },
+    {
+     "bone": "skel_r_forearm",
+     "kind": "boneRotation",
+     "keyframes": [
+      [
+       0.0,
+       0.0,
+       0.233445364,
+       0.97236992
+      ]
+     ]
+    }
+   ],
+   "root_space": "native"
+  }
+ ]
+}
