@@ -6,13 +6,13 @@ Mod solo en Luau pour **VISE 1.2.0** et le mode histoire de GTA VI `1.0.2.1`. La
 
 *Rendu Blender. Les matériaux changent dans le jeu.*
 
-## Version 0.9.0
+## Version 0.9.1
 
-- **Recharge** : à zéro, la MR01 demande au jeu de recharger l’arme équipée, même après avoir relâché la visée. Si le jeu n’engage pas la recharge, une seule relance cible le même identifiant d’arme. Pas d’écriture de munitions. En l’absence de réserve, pas de requêtes en boucle. Utiliser R ou Cercle / B pour réessayer après réapprovisionnement.
-- **Visée** : le point suit la souris ou le stick droit dans un secteur de ±45°. La caméra suit avec une amplitude réduite et un mouvement amorti, sans se recaler sur les secousses de l’image précédente. La vue arrière temporise le retour à distance normale aux angles des murs.
-- **Contrôle en jeu** : sur la roue, avec des balles en réserve, vider le chargeur puis relâcher la détente. Chercher `recharge confirmee` avec un compte passé de 0 à une valeur positive. Reprendre le tir d’un nouveau clic, maintenir la visée en butée à gauche et à droite puis inverser. Une requête acceptée ou un test simulé n’est pas une preuve de recharge réelle.
+- **Recharge** : en 0.9.0 les chargeurs de 8 et 30 cartouches se remplissaient, mais le jeu signalait toujours que l’arme n’était pas prête. La MR01 ne lance plus de tâche de recharge à pied. Elle laisse le jeu recharger, puis demande si nécessaire une seule recharge par identifiant de l’arme équipée. Si le chargeur se remplit mais reste bloqué, le script demande de reprendre cette même arme en main et peut transmettre une nouvelle pression après vérification du chargeur. Aucune écriture de munitions, aucun projectile ajouté, aucun tir différé à la fin de la recharge. En cas de manque de réserve, utiliser R ou Cercle / B après réapprovisionnement.
+- **Caméra** : la vue MR01 reste active pendant la visée, le tir, la recharge et le changement d’arme. Les deux cadrages sont limités au secteur avant de 90° autour du cap de la roue. La caméra suit le viseur sur une course plus courte, avec décalage d’épaule et recul réduit près des obstacles. Le pavé 0 alterne entre un cadrage large et un cadrage proche, sans rétablir l’orbite libre. Les cinématiques gardent la priorité.
+- **Contrôle en jeu** : sur la roue, vider le chargeur, relâcher la détente, attendre la recharge, puis viser et presser à nouveau. Vérifier `recharge confirmee : 0=>N` puis `detente bilan : tir=true` avec `baisse=true` sur la même arme. Pousser la visée en butée à gauche et à droite puis inverser. Comparer les angles `secteur : rendu`, `commande` et `viseur`. Les tests simulés ne prouvent ni un tir dans le moteur ni le cadrage à l’écran.
 
-La référence [v0.8.9](https://github.com/v3ry/monoroue-leonida/tree/v0.8.9) garde le tir au pistolet validé en jeu, la posture 079 et le bras droit. Les deux versions utilisent les mêmes ressources. Pour revenir à cette version, seul le script change.
+La référence [v0.8.9](https://github.com/v3ry/monoroue-leonida/tree/v0.8.9) garde le tir au pistolet validé en jeu, la posture 079 et le bras droit. Ces versions utilisent les mêmes ressources. Pour revenir à cette version, seul le script change.
 
 ## Commandes
 
@@ -20,7 +20,7 @@ La référence [v0.8.9](https://github.com/v3ry/monoroue-leonida/tree/v0.8.9) ga
 |---|---|---|
 | Monter ou descendre | 5 du pavé numérique | L3 / LS + croix directionnelle gauche |
 | Avancer, freiner, tourner | ZQSD ou WASD, ou pavé 8 / 2 / 4 / 6 | Stick gauche |
-| Changer de caméra | 0 du pavé numérique | — |
+| Vue large / proche | 0 du pavé numérique | — |
 | Roue des armes | Tab | L1 / LB |
 | Viser | Clic droit + souris | L2 / LT + stick droit |
 | Tirer | Clic gauche | R2 / RT |
