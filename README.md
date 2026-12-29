@@ -1,10 +1,14 @@
-# MonoRoue Leonida · Garage 0.9.6
+# MonoRoue Leonida · Garage 0.9.7
 
 Mod solo en Luau pour **VISE 1.2.0** et le mode histoire de GTA VI `1.0.2.1`. Douze roues pilotables sans remplacer les véhicules du jeu. Poses 079 : pied gauche sur la pédale, pied droit à terre au repos, impulsion pour démarrer.
 
 **Premier essai :** active Verr Num, monte avec le **5 du pavé** sur un sol plat, attends l’appui du pied droit, puis appuie sur **3**. Tu passes de la MR01 à la V8S. Sans nouvelle pression pendant 1,15 s, le modèle est chargé. Avec **1** depuis la MR01, tu peux aussi passer directement à la P6 piste. Accélère avec **8** et freine avec **2**.
 
-**Nouveautés 0.9.6 :** BeGlide Falko, T4X et XR30 aux positions 09–11. Depuis la MR01, appuyer deux fois sur `1` avant la fin de la sélection pour atteindre la XR30. Les anciens choix restent valables : la sauvegarde utilise un identifiant stable, pas le numéro affiché.
+**0.9.7 — armes et contacts.** En roulant, maintenir **Tab** ou **LB/L1**, choisir avec la souris ou le stick droit, puis relâcher. Si le jeu ne reçoit pas le maintien, essayer **`*` du pavé numérique**. Pendant la sélection, la caméra du jeu reprend la main ; la caméra de la monoroue revient ensuite. Relâcher la détente avant de tirer à nouveau. Le script ne change pas l’inventaire et respecte les interdictions de sélection du jeu. Dans `vise.log`, `roue :` indique la commande, le relais éventuel et l’arme lue avant/après. Une commande reçue ne prouve pas l’affichage du menu.
+
+**Contacts.** La roue freine moins contre un piéton que contre un véhicule. Une impulsion physique limitée part au contact, dans le sens de la marche avec un écart latéral selon le point touché. Pas de téléportation ni de suppression. Garder les gaz : la roue repart quand l’espace se libère. Un véhicule bloqué peut résister ; tourner pour le contourner. Un mur, une entité de mission, des obstacles simultanés ou un contact incertain restent prioritaires et peuvent imposer un arrêt. Rechercher `poussee` et `impact` dans le journal pour comparer l’impulsion demandée à la vitesse mesurée. La réaction des PNJ et véhicules dépend du moteur et reste à vérifier en jeu.
+
+**Garage 0.9.6 :** BeGlide Falko, T4X et XR30 aux positions 09–11. Depuis la MR01, appuyer deux fois sur `1` avant la fin de la sélection pour atteindre la XR30. Les anciens choix restent valables : la sauvegarde utilise un identifiant stable, pas le numéro affiché.
 
 ![BeGlide Falko, T4X et XR30 avec les compteurs à l’arrêt, en visée et en route](model/garage-096.jpg)
 
@@ -49,7 +53,7 @@ Valeurs consultées le 29 décembre 2026. **Une vitesse annoncée n’est pas un
 | Avancer, freiner, tourner | ZQSD ou WASD, ou pavé 8 / 2 / 4 / 6 | Stick gauche |
 | Orienter la caméra | Souris selon le jeu, ou pavé 7/9 (gauche/droite) et +/− (haut/bas) | Stick droit |
 | Vue large / proche | 0 du pavé numérique | — |
-| Roue des armes | Tab | L1 / LB |
+| Roue des armes | Tab ou `*` du pavé | L1 / LB |
 | Viser | Clic droit + souris | L2 / LT + stick droit |
 | Tirer (maintenir sur une automatique) | Clic gauche | R2 / RT |
 | Recharger | R | Cercle / B |
@@ -65,11 +69,13 @@ Activer Verr Num pour le pavé. Pour tester le tir continu, prendre par exemple 
 - **Cadrage** : ±45° par rapport à la roue et ±15° par rapport à l’horizon, avec ou sans visée. Le pavé 7/9 et +/− permet aussi de vérifier la rotation si un périphérique ne répond pas. Le téléphone et la sélection d’armes gardent leurs commandes.
 - **Tir maintenu** : viser puis maintenir le tir. Sur les modèles automatiques reconnus, chaque nouvelle demande attend une baisse du chargeur, la fin du tir natif et la cadence de l’arme si elle est disponible. Les armes non reconnues, semi-automatiques et à rafale limitée conservent une demande par pression. Le jeu reste seul responsable des projectiles et des munitions. La pose 079 et le bras droit ne changent pas.
 - **Recharge** : en fin de chargeur, la rafale peut reprendre sur la même arme si les deux commandes sont restées enfoncées et si le remplissage est confirmé. Relâcher, changer d’arme ou ouvrir le téléphone interrompt le maintien. Pas de tir différé après relâchement.
-- **Contrôle en jeu** : vérifier la souris à pied, monter avec `5`, regarder dans les deux directions, redescendre et vérifier la souris à pied une seconde fois. Dans `vise.log`, rechercher `MR01: 0.9.6`, `camera mouvement`, `secteur : rendu` et `commande`. Pour les armes, comparer `arme : … mode=auto`, `maintien : demandes=… baisses=…` et les bilans du chargeur. Les tests hors jeu ne confirment ni les entrées physiques ni la cadence réelle.
+- **Contrôle en jeu** : vérifier la souris à pied, monter avec `5`, regarder dans les deux directions, redescendre et vérifier la souris à pied une seconde fois. Dans `vise.log`, rechercher `MR01: 0.9.7`, `camera mouvement`, `secteur : rendu` et `commande`. Pour les armes, comparer `arme : … mode=auto`, `maintien : demandes=… baisses=…` et les bilans du chargeur. Les tests hors jeu ne confirment ni les entrées physiques ni la cadence réelle.
 
 ## Installation
 
-**Jeu fermé.** Conserver une copie du script et du catalogue précédents hors du jeu. Pour passer de 0.9.5 à 0.9.6, conserver les huit ressources du garage précédent et ajouter les trois nouvelles avec le catalogue étendu : le script seul ne suffit pas. Ne remplacer ni le noyau, ni les plugins, ni les archives du jeu. En cas de migration depuis 0.9.3 retirer la passerelle souris mentionnée plus haut.
+**Depuis 0.9.6 :** remplacer uniquement `scripts/monoroue.luau`, après être descendu de la roue. Ne pas reconstruire le garage.
+
+**Jeu fermé pour les ressources.** Conserver une copie du script et du catalogue précédents hors du jeu. Pour passer de 0.9.5 à 0.9.6, conserver les huit ressources du garage précédent et ajouter les trois nouvelles avec le catalogue étendu : le script seul ne suffit pas. Ne remplacer ni le noyau, ni les plugins, ni les archives du jeu. En cas de migration depuis 0.9.3 retirer la passerelle souris mentionnée plus haut.
 
 **Installation initiale** : jeu fermé, VISE 1.2.0 avec VFS, Luau et `scripts/lib/body_prop.luau` du SDK. Ce dépôt fournit le modèle source et les poses originales ; il ne contient ni le jeu, ni les fichiers donneurs, ni les binaires de VISE.
 
@@ -84,7 +90,7 @@ Activer Verr Num pour le pavé. Pour tester le tir continu, prendre par exemple 
 
    Le constructeur contrôle le catalogue initial (296 ou 304 entrées), ses pointeurs et les enregistrements existants. Il génère 11 modèles depuis 0.9.4 ou seulement 3 depuis 0.9.5 ; les deux chemins donnent le même catalogue de 307 entrées. Il vérifie les quatre niveaux de détail des modèles générés. Il n’écrit pas dans le jeu.
 5. Sous `mods/stream/addon/`, conserver la MR01 et les deux `.zcd` fournis, puis ajouter les nouveaux `v3_mr_*.zdr` depuis la sortie du garage. Placer le **nouveau** `am_electronics.ztyp` dans `mods/stream/`, puis le seul `scripts/monoroue.luau` dans `scripts/`. Ne pas placer les tests ni une copie de sauvegarde dans ce dossier.
-6. Lancer le jeu normalement. Vérifier la bannière `MR01: 0.9.6` dans `vise.log`. Vérifier en priorité `5 → 3 → 8 → 2`, l’alignement des pédales, la lecture du compteur et la mémoire du choix après une descente. En cas de chargement manquant, vérifier le catalogue et les noms des onze modèles ajoutés, pas `vise_core.dll`.
+6. Lancer le jeu normalement. Vérifier la bannière `MR01: 0.9.7` dans `vise.log`. Vérifier en priorité `5 → 3 → 8 → 2`, l’alignement des pédales, la lecture du compteur et la mémoire du choix après une descente. En cas de chargement manquant, vérifier le catalogue et les noms des onze modèles ajoutés, pas `vise_core.dll`.
 
 ## Développement
 

@@ -1,5 +1,5 @@
--- MR01 0.9.6 | VISE 1.2.0 | story mode only
--- ZQSD/WASD / LX,LY : conduite | Tab/L1, RMB/L2, LMB/R2, R/Cercle | Numpad 5 : monter / descendre | 8 : accelerer | 2 : freiner | 4 / 6 : tourner | 0 : vue | 1/3 : garage | decimal : limite ville
+-- MR01 0.9.7 | VISE 1.2.0 | story mode only
+-- ZQSD/WASD / LX,LY : conduite | Tab/L1/pave *, RMB/L2, LMB/R2, R/Cercle | Numpad 5 : monter / descendre | 8 : accelerer | 2 : freiner | 4 / 6 : tourner | 0 : vue | 1/3 : garage | decimal : limite ville
 local Body = require("body_prop")
 local function log(m) vise.log('MR01: '..m) end
 local call=vise.native.call
@@ -138,8 +138,32 @@ local function driveInput(r)
 end
 local SELECT,AIM,FIRE,RELOAD=vise.joaat('INPUT_SELECT_WEAPON'),vise.joaat('INPUT_AIM'),vise.joaat('INPUT_ATTACK'),vise.joaat('INPUT_RELOAD')
 local function pressed(id) return call('PAD::IS_CONTROL_PRESSED','i32,u32->b',0,id) end
+-- 1.0.2.1: OPEN_WHEEL_MENU is distinct from SELECT_WEAPON.
+-- Read game actions as well as the physical hold (remaps / keyboard bridge).
+local OPEN=vise.joaat('INPUT_OPEN_WHEEL_MENU')
+local radialKeys={OPEN,SELECT}
+for _,axis in ipairs({'LR','UD','NEXT','PREV'}) do
+ table.insert(radialKeys,vise.joaat('INPUT_WEAPON_WHEEL_'..axis))
+end
+local function wheelHeld(r)
+ local tab,lb,backup=key('TAB'),pad('LB'),key('MULTIPLY')
+ local direct=pressed(OPEN)
+ local selectKey=pressed(SELECT)
+ local physical=tab or lb or backup
+ local active=physical or direct or selectKey
+ if not active then
+  active=call('PAD::GET_CONTROL_UNBOUND_NORMAL','i32,u32->f32',0,OPEN)>.5
+ end
+ local phone=vise.gameui and vise.gameui.phone
+ local taxi=lb and (pad('DPAD_RIGHT') or pad('DPAD_UP') or pad('DPAD_LEFT') or pad('DPAD_DOWN'))
+ if taxi or (active and phone and phone.is_open and phone.is_open()) then r.skipWheel=true end
+ if not active then r.skipWheel=nil end
+ r.wheelSource=if tab then 'Tab' elseif lb then 'LB' elseif backup then '*' elseif direct then 'OPEN' elseif selectKey then 'SELECT' else 'axe'
+ r.wheelPhysical=physical;r.openLive=direct
+ return active and not r.skipWheel
+end
 local function weaponInput(p,r,actual)
- local wheel=key('TAB') or pad('LB') or pressed(SELECT)
+ local wheel=wheelHeld(r)
  local aim=key('RMB') or pad('LT') or pressed(AIM)
  r.rawAim=aim
  r.rawFire=key('LMB') or pad('RT')
@@ -213,7 +237,7 @@ local function gameLook(r,aimed)
  return -dx,dy
 end
 local function trackLook(r,dt)
- local locked=r.lastWheel or r.time<(r.wheelGrace or 0) or
+ local locked=r.skipWheel or r.lastWheel or r.time<(r.wheelGrace or 0) or
   (vise.gameui and vise.gameui.phone and vise.gameui.phone.is_open and vise.gameui.phone.is_open())
  local aimed=r.gun and r.rawAim and not locked
  local k=1-math.exp(-16*dt)
@@ -338,6 +362,7 @@ local function rideLens(dist,side,tilt,eye)
  return math.clamp(2*math.deg(math.atan(half)),49,87)
 end
 local function frameRide(r,dt)
+ if r.lastWheel or r.time<(r.wheelCam or 0) then return end
  local toggle=key('NUMPAD0')
  if toggle and not r.toggle then
   if not r.camFail then r.closeView=not r.closeView end
@@ -432,7 +457,7 @@ local function updateCam(r,dt)
  local ok,e=pcall(frameRide,r,dt)
  if not ok then releaseCam(r);r.camFail=true;log('camera '..tostring(e)) end
 end
--- Read-only obstacle probes. Never write to a hit entity, even if it is ambient.
+-- Classify probes first. The only write to a target is a guarded physics impulse.
 local nullHandle=string.rep(string.char(0),16)
 local function contactType(r,p,q)
  if q==nullHandle then return 'decor' end
@@ -450,6 +475,10 @@ local function inspectContact(c,stage)
  local vis=call('ENTITY::IS_ENTITY_VISIBLE','h->b',q)
  local screen=call('ENTITY::IS_ENTITY_ON_SCREEN','h->b',q)
  local alpha=call('ENTITY::GET_ENTITY_ALPHA','h->i32',q)
+ if c.flow and stage=='apres' then
+  local vx,vy=call('ENTITY::GET_ENTITY_VELOCITY','h,i32->v3',q,-1)
+  log(string.format('impact %s vitesse axiale %.2f -> %.2f m/s',c.kind,c.flow,c.fx*vx+c.fy*vy))
+ end
  log(string.format('contact %s %s visible=%s ecran=%s alpha=%d',c.kind,stage,tostring(vis),tostring(screen),alpha))
 end
 local function obstacle(r,p,q)
@@ -462,6 +491,76 @@ local function obstacle(r,p,q)
   local c={q=q,kind=kind,check=r.time+.45}
   r.contact=c;pcall(inspectContact,c,'avant')
  end
+end
+-- A swept hit can be several metres away. Record the near surface, not the
+-- vehicle pivot. No force until the whole batch has completed and the front
+-- is actually touching it. Any other blocker in either capsule wins.
+local function mobileHit(r,p,batch,q,probe)
+ local kind=contactType(r,p,q)
+ if kind~='pieton' and kind~='vehicule' then return false end
+ if batch.mobile and batch.mobile.q~=q then return false end
+ local x,y,z=buffer.readf32(probe.pos,0),buffer.readf32(probe.pos,4),buffer.readf32(probe.pos,8)
+ local dx,dy=x-batch.x,y-batch.y
+ local f=dy*math.cos(batch.h)-dx*math.sin(batch.h)
+ local side=dx*math.cos(batch.h)+dy*math.sin(batch.h)
+ if not (f>=-.04 and f<=math.max(batch.reach,1.08)+.36 and math.abs(side)<.43
+     and z-batch.z>.16 and z-batch.z<1.6) then return false end
+ if not batch.mobile or batch.mobile.f>f then batch.mobile={q=q,kind=kind,x=x,y=y,f=f} end
+ return true
+end
+local function canBump(r,p,hit)
+ local q=hit.q
+ if contactType(r,p,q)~=hit.kind or call('ENTITY::IS_ENTITY_A_MISSION_ENTITY','h->b',q)
+   or call('ENTITY::IS_ENTITY_ATTACHED','h->b',q) or call('ENTITY::IS_ENTITY_DEAD','h->b',q)
+   or not call('ENTITY::IS_ENTITY_VISIBLE','h->b',q) or call('ENTITY::GET_ENTITY_ALPHA','h->i32',q)==0 then return false end
+ if hit.kind=='pieton' then
+  if call('PED::IS_PED_A_PLAYER','h->b',q) or not call('PED::IS_PED_HUMAN','h->b',q)
+    or call('PED::IS_PED_IN_ANY_VEHICLE','h,b,b,b->b',q,true,false,false) then return false end
+ end
+ -- Reject stale handles and distant vehicles without treating a car's pivot
+ -- as the point of contact. The sweep still determines the actual gap.
+ local x,y,z=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',q,true)
+ local radius=if hit.kind=='pieton' then 1.25 else 7
+ return (x-hit.x)^2+(y-hit.y)^2<radius^2 and math.abs(z-r.z)<2.2
+end
+local function bump(r,p,hit)
+ local q=hit.q
+ if not canBump(r,p,hit) then return false end
+ local fx,fy=-math.sin(r.h),math.cos(r.h)
+ local dx,dy=hit.x-r.x,hit.y-r.y
+ local along,side=dx*fx+dy*fy,dx*fy-dy*fx
+ if not (along>=-.05 and math.abs(side)<.47) then return false end
+ -- Even after a successful call, only use the swept space up to the bumper.
+ -- An unresponsive target cannot be crossed. Re-test on the next step.
+ r.freeStep=if along<.545 then 0 else along-.54
+ if along>.72 then return true end
+ local ped=hit.kind=='pieton'
+ local vx,vy=call('ENTITY::GET_ENTITY_VELOCITY','h,i32->v3',q,-1)
+ local flow=vx*fx+vy*fy
+ if not (math.abs(vx)<110 and math.abs(vy)<110) then return false end
+ local closing=math.min(speed+2,speed-flow)
+ if closing<=.15 then return true end
+ if r.time<(r.nudgeAt or 0) then
+  -- Bleed off residual speed while pinned instead of replaying the impulse.
+  speed=math.min(speed,math.max(0,flow)+math.max(.55,speed*math.exp(-4*r.driveDt)))
+  return true
+ end
+ if speed<.48 then return true end
+ local push=if ped then math.clamp(.9+.52*closing,1.1,10.5) else math.clamp(.65+.32*closing,.8,6.6)
+ local lateral=math.clamp(side*2.7,-.85,.85)
+ if math.abs(lateral)<.12 then lateral=if side>=0 then .12 else -.12 end
+ local across=push*lateral*(if ped then .8 else .38)
+ local up=if ped then math.min(2.35,.17*push+.22) else 0
+ local c={q=q,kind=hit.kind,check=r.time+.45,flow=flow,fx=fx,fy=fy}
+ pcall(inspectContact,c,'avant')
+ -- Same type, world vector, zero offset and flags as the 1.2 sandbox push.
+ call('ENTITY::APPLY_FORCE_TO_ENTITY','h,i32,v3,v3,i32,b,b,b,b,b->',q,1,
+   fx*push+fy*across,fy*push-fx*across,up,0,0,0,0,false,true,true,false,true)
+ r.contact=c;r.nudgeAt=r.time+(if ped then .94 else .72)
+ local before=speed
+ speed=math.min(speed,math.max(0,flow)+speed*(if ped then .80 else .51))
+ log(string.format('poussee %s d=%.2f impulsion=%.2f %.1f -> %.1f km/h',hit.kind,along,push,before*3.6,speed*3.6))
+ return true
 end
 -- Two overlapping swept volumes, with the lower start in front of the MR01 shell.
 -- Advance only on a complete, recent pair taken along this heading. No stale pass.
@@ -485,6 +584,7 @@ local function contactInfo(r,q,probe,batch)
  log(string.format('sonde %d modele=%s avant=%.2f lateral=%.2f hauteur=%.2f vise=%s tir=%s',probe.level,if ok then tostring(id) else '?',f,side,buffer.readf32(probe.pos,8)-batch.z,tostring(r.scope),tostring(r.shot)))
 end
 local function clearPath(r,p,want)
+ r.freeStep=nil
  local held=if want or r.probes then heldWeapon(r,p) else nil
  local batch=r.probes;local clear=false
  if batch then
@@ -514,15 +614,15 @@ local function clearPath(r,p,want)
       elseif q==probe.held and q==held then
        if not r.weaponProbe then log('sonde : arme en main, controle avant supplementaire');r.weaponProbe=true end
       else
-       if not batch.hit then
-        obstacle(r,p,q)
+       local read,mobile=pcall(mobileHit,r,p,batch,q,probe)
+       if not batch.hit and not (read and mobile) then
+        batch.hit=true;obstacle(r,p,q)
         if batch.armed and q~=nullHandle and r.lastDetail~=q then
          pcall(contactInfo,r,q,probe,batch)
          r.lastDetail=q
          log(string.format('sonde %d impact relatif %.2f %.2f %.2f',probe.level,buffer.readf32(probe.pos,0)-r.x,buffer.readf32(probe.pos,4)-r.y,buffer.readf32(probe.pos,8)-r.z))
         end
        end
-       batch.hit=true
       end
      end
     end
@@ -557,7 +657,7 @@ local function clearPath(r,p,want)
   -- The previous pass has cleared the next displacement before we advance.
   -- During continuous forward fire sweep toward the front of the rider, not
   -- out from the chest. Keep close coverage on startup, turns and after a gap.
-  local forward=r.gun and speed<=25/3.6 and clear and not blocked and r.travel>0 and math.abs(batch.h-r.h)<.035 and speed>1
+  local forward=r.gun and speed<=25/3.6 and clear and not blocked and not batch.mobile and r.travel>0 and math.abs(batch.h-r.h)<.035 and speed>1
   if forward then reach=math.max(.92,reach) end
   -- A hit on the held weapon is not clearance. Require a second forward sweep
   -- ignoring that exact handle in the same batch, without masking world props.
@@ -580,6 +680,13 @@ local function clearPath(r,p,want)
    blocked=true
   end
   r.probes=nextBatch
+  if clear and not blocked and batch.mobile then
+   local ok,allowed=pcall(bump,r,p,batch.mobile)
+   if not ok or not allowed then
+    if not ok then log('poussee refusee : '..tostring(allowed)) end
+    obstacle(r,p,batch.mobile.q);blocked=true
+   end
+  end
  end
  return clear and not blocked,blocked
 end
@@ -1208,7 +1315,47 @@ local function enterGun(p,r)
  r.gun=true;r.freed=r.time
  log(string.format('armes : embarque a %.1f km/h',speed*3.6))
 end
-local function gunControl(p,r,want,wheel)
+-- Relinquish only the riding camera, as in 089, not attachment or propulsion.
+-- Never echo a game action back into itself. Only a physical button can feed
+-- a missing hold. Stop on release; leave the axes and commit to the game.
+local function radial(p,r,wheel)
+ local allowed=wheel and call('CAMERA::IS_SCREEN_FADED_IN','->b') and not call('CAMERA::IS_CINEMATIC_CAM_RENDERING','->b')
+   and not call('ANIMSCENE::_IS_CUTSCENE_PLAYING','->b')
+ if allowed and not r.lastWheel then
+  local ok,disabled=pcall(call,'WEAPON::_IS_WEAPON_SELECTION_DISABLED_FOR_PED','h,i32->b',p,0)
+  r.noRelay=not ok or disabled;r.relay=false;r.wheelReport=nil
+  r.wheelStart=equipped(p);r.suppress=r.rawFire
+  log(string.format('roue : %s OPEN=%s selection interdite=%s',r.wheelSource,tostring(r.openLive),if ok then tostring(disabled) else '?'))
+  if r.cam then releaseCam(r) end
+  r.sight=nil;r.shoulder=0;r.focus=false
+  clearArms(r);cancelHold(r);r.requestShot=nil;r.magazine=nil
+ end
+ if allowed then
+  r.wheelCam=r.time+.14
+  if not r.noRelay then
+   for _,id in ipairs(radialKeys) do call('PAD::ENABLE_CONTROL_ACTION','i32,u32->',0,id) end
+   if r.wheelPhysical and (r.relay or not r.openLive) then
+    local sent=call('PAD::SET_CONTROL_VALUE_NEXT_FRAME','i32,u32,f32->b',0,OPEN,1)
+    if not r.relay then log('roue : relais OPEN='..tostring(sent)) end
+    r.relay=true
+   end
+  end
+ elseif r.lastWheel then
+  -- A queued value expires by itself. Do not write a synthetic release over
+  -- another device, or replay a trigger that was held during selection.
+  r.relay=false;r.wheelReport=r.time+.32
+  if not r.noRelay and not r.skipWheel and not wheel then
+   for _,id in ipairs(radialKeys) do call('PAD::ENABLE_CONTROL_ACTION','i32,u32->',0,id) end
+  end
+  log('roue : relachee')
+ elseif r.wheelReport and r.time>=r.wheelReport then
+  local now=equipped(p)
+  log(string.format('roue : arme %08X -> %08X',r.wheelStart or 0,now or 0))
+  r.wheelReport=nil
+ end
+ r.lastWheel=allowed
+end
+local function gunControl(p,r,want)
  if not r.gun then
   if not want or not r.checked or not r.clip or r.returning then return end
   if call('ANIMSCENE::_IS_CUTSCENE_PLAYING','->b') then return end
@@ -1219,15 +1366,10 @@ local function gunControl(p,r,want,wheel)
  if (px-r.x)^2+(py-r.y)^2>.60^2 then return 'lost' end
  if not want then
   cancelHold(r);clearArms(r);r.focus=false;r.carried=nil;r.emptyCheck=nil;r.magazine=nil;r.requestShot=nil
-  r.gun=false;r.returning=true;r.lastWheel=false;r.shot=false;r.scope=false;r.loading=false
+  r.gun=false;r.returning=true;r.shot=false;r.scope=false;r.loading=false
   r.checked=false;r.sample=r.time+.24;r.wristAt=0;r.handDeadline=r.time+1.02
   log('armes : retour '..r.clip);return 'restoring'
  end
- if wheel and not r.lastWheel then
-  local ok,disabled=pcall(call,'WEAPON::_IS_WEAPON_SELECTION_DISABLED_FOR_PED','h,i32->b',p,0)
-  log('roue : selection interdite='..(if ok then tostring(disabled) else '?'))
- end
- r.lastWheel=wheel
 end
 -- Never replace or stop the riding clip for an aim, shot, wheel or reload.
 local function guardRide(p,r)
@@ -1250,7 +1392,7 @@ local function cancelChoice(r)
 end
 local function garage(r,gas,brake,steer,wheel)
  local phone=vise.gameui and vise.gameui.phone
- r.showMeter=not wheel and r.time>=(r.wheelGrace or 0) and not (phone and phone.is_open and phone.is_open())
+ r.showMeter=not wheel and not r.skipWheel and r.time>=(r.wheelGrace or 0) and not (phone and phone.is_open and phone.is_open())
   and ownView(r) and call('CAMERA::IS_SCREEN_FADED_IN','->b')
   and not call('ANIMSCENE::_IS_CUTSCENE_PLAYING','->b') and not call('CAMERA::IS_CINEMATIC_CAM_RENDERING','->b')
  r.braking=brake and speed>0
@@ -1391,13 +1533,13 @@ local function tick()
  local gas,brake,steer,power=driveInput(r)
  local want,wheel=weaponInput(p,r,actual)
  for _,id in ipairs(controls) do call('PAD::DISABLE_CONTROL_ACTION','i32,u32,b->',0,id,true) end
- local state=gunControl(p,r,want,wheel)
+ local state=gunControl(p,r,want)
  if not r.gun then call('PED::SET_PED_MAX_MOVE_BLEND_RATIO','h,f32->',p,0.0) end
  if state=='lost' then stop('armes : pilote hors rayon');return end
+ -- Selection must work even during the short post-shot foot check.
+ radial(p,r,wheel)
  if r.gun then
-  -- Preserve the native weapon wheel and firing task.
-  if wheel then call('PAD::ENABLE_CONTROL_ACTION','i32,u32->',0,SELECT) end
-  if r.action and not wheel then
+  if r.action and not wheel and r.time>=(r.wheelGrace or 0) then
    call('PAD::ENABLE_CONTROL_ACTION','i32,u32->',0,AIM)
    if r.magazine or (r.rawAim and not r.scope and r.dict==FIT and not r.armFault and r.rawFire and r.action=='tir') then
     call('PAD::DISABLE_CONTROL_ACTION','i32,u32,b->',0,FIRE,true)
@@ -1453,7 +1595,7 @@ local function tick()
  if speed>0 then
   if clear then
    -- Test every <=24 cm, commit only once if the ENTIRE step is clear.
-   local dist=speed*dt
+   local dist=math.min(speed*dt,r.freeStep or math.huge)
    local n=math.max(1,math.ceil(dist/.24));local z=r.z
    local dx,dy=-math.sin(r.h)*dist,math.cos(r.h)*dist
    for j=1,n do
@@ -1462,11 +1604,11 @@ local function tick()
     z=ground
    end
    if not blocked then
-    moved=true;r.x,r.y,r.z=r.x+dx,r.y+dy,z;r.travel+=dist
+    moved=dist>0;r.x,r.y,r.z=r.x+dx,r.y+dy,z;r.travel+=dist
    end
   end
   -- A delayed or invalid sweep must not bank acceleration for a jump.
-  if not moved and prior>0 and f.id~='mr01' then speed=math.min(prior,speed) end
+  if not moved and not r.freeStep and prior>0 and f.id~='mr01' then speed=math.min(prior,speed) end
   if blocked then
    speed=0;r.safety=gas;r.kmh=0;r.metres=0;r.elapsed=0
    if gas and r.time>=(r.brakeTip or 0) then tell('Obstacle - relache et tourne');r.brakeTip=r.time+5 end
@@ -1498,4 +1640,4 @@ local function tick()
 end
 vise.on_tick(function() local ok,e=pcall(tick);if not ok then pcall(stop,tostring(e)) end end)
 vise.on_unload(stop)
-log('0.9.6 | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
+log('0.9.7 | Tab/LB/* armes | impacts | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')

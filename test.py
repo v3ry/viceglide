@@ -111,6 +111,27 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
  if p==passer or p==car then
   if string.find(n,'::SET_') or string.find(n,'::DELETE') or string.find(n,'::CLEAR_') then scene.writes+=1 end
  end
+ if p==passer or p==car then
+  if n=='ENTITY::IS_ENTITY_ATTACHED' then return scene.linked or false end
+  if n=='ENTITY::IS_ENTITY_DEAD' then return scene.dead or false end
+  if n=='PED::IS_PED_A_PLAYER' then return scene.otherPlayer or false end
+  if n=='PED::IS_PED_IN_ANY_VEHICLE' then return scene.seated or false end
+  if n=='PED::IS_PED_HUMAN' then return p==passer and not scene.animal end
+  if n=='ENTITY::GET_ENTITY_COORDS' and scene.target then return scene.target.x+(if scene.stale then 9 else 0),scene.target.y,1 end
+  if n=='ENTITY::GET_ENTITY_VELOCITY' then assert(s=='h,i32->v3' and a==-1);return 0,scene.flow or 0,0 end
+  if n=='ENTITY::APPLY_FORCE_TO_ENTITY' then
+   assert(s=='h,i32,v3,v3,i32,b,b,b,b,b->' and a==1 and scene.target and scene.target.q==p)
+   local ox,oy,oz,bone,localDir,scale,byMass,audio,timeScale=...
+   assert(ox==0 and oy==0 and oz==0 and bone==0 and not localDir and scale and byMass and not audio and timeScale)
+   if scene.refuse then error('unavailable') end
+   scene.thrust={q=p,x=b,y=z,z=out};impacts+=1;return
+  end
+ end
+ if n=='WEAPON::_IS_WEAPON_SELECTION_DISABLED_FOR_PED' then assert(s=='h,i32->b' and p==player and a==0);return k.forbidden or false end
+ if n=='PAD::SET_CONTROL_VALUE_NEXT_FRAME' and a=='INPUT_OPEN_WHEEL_MENU' then
+  assert(p==0 and b==1 and s=='i32,u32,f32->b' and (k.TAB or k.LB or k.MULTIPLY) and not k.forbidden and not k.phone and not render)
+  fixture.menu=(fixture.menu or 0)+1;return true
+ end
  if n=='ENTITY::IS_ENTITY_A_VEHICLE' then return p==car end
  if n=='ENTITY::IS_ENTITY_VISIBLE' then scene.read+=1;return not scene.hidden end
  if n=='ENTITY::GET_ENTITY_ALPHA' then return if scene.hidden then 0 else 255 end
@@ -242,7 +263,11 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
   else
    if scene.pending and p==3 then return 1 end
    if scene.bad then return 0 end
-   if scene.gear and p==3 then buffer.writei32(a,0,1);buffer.writestring(out,0,gear)
+   if scene.target and (p==2 or p==3 and scene.both) then
+    local e=scene.target
+    buffer.writei32(a,0,1);buffer.writestring(out,0,e.q)
+    buffer.writef32(b,0,e.x);buffer.writef32(b,4,e.y);buffer.writef32(b,8,if p==2 then .58 else 1.17)
+   elseif scene.gear and p==3 then buffer.writei32(a,0,1);buffer.writestring(out,0,gear)
    elseif (scene.real and p==3) or (scene.obscured and p==6) then buffer.writei32(a,0,1);buffer.writestring(out,0,crate)
    elseif scene.hitRider and p==4 then
     buffer.writei32(a,0,1);buffer.writestring(out,0,player);buffer.writef32(b,0,x+.21);buffer.writef32(b,4,y+.06);buffer.writef32(b,8,1.17)
@@ -485,6 +510,82 @@ do
  selected=1
 end
 
+-- 097. The mock supplies the equipped spec on release. The mod must observe
+-- the change, never force an inventory slot or feed itself another button.
+do
+ local saveH=h;h=0
+ for _,button in ipairs({'TAB','LB','MULTIPLY','INPUT_OPEN_WHEEL_MENU','INPUT_SELECT_WEAPON','group0_INPUT_OPEN_WHEEL_MENU'}) do
+  mounted();go({Z=true,RMB=true},25);assert(ride.checked and render and fixture.batch)
+  local n,direct,sent,created,oldY=fixture.menu or 0,fixture.direct,fixture.fires,camTest.creates,y
+  fixture.enabled={}
+  local keys={Z=true,LMB=true,RMB=true,R=true,[button]=if button=='group0_INPUT_OPEN_WHEEL_MENU' then .97 else true}
+  go(keys,14)
+  assert(ride.lastWheel and ride.wheelStart==0x362C337E and not render and not ride.cam and not fixture.batch and not ride.showMeter)
+  assert(ride.checked and attached and y>oldY and not ride.requestShot and not ride.magazine)
+  for _,id in ipairs({'INPUT_OPEN_WHEEL_MENU','INPUT_SELECT_WEAPON','INPUT_WEAPON_WHEEL_UD','INPUT_WEAPON_WHEEL_LR','INPUT_WEAPON_WHEEL_NEXT','INPUT_WEAPON_WHEEL_PREV'}) do assert(fixture.enabled[id],id) end
+  local relayed=button=='TAB' or button=='LB' or button=='MULTIPLY'
+  assert((fixture.menu or 0)==n+(if relayed then 14 else 0))
+  n=fixture.menu;go({Z=true,LMB=true,spec=0xFF75B33B},1)
+  assert(not ride.lastWheel and not render and ride.wheelReport and not ride.relay)
+  go({Z=true,LMB=true,spec=0xFF75B33B},10)
+  assert(fixture.direct==direct and fixture.fires==sent and fixture.menu==n and not ride.wheelReport)
+  assert(render and ride.camGood and attached and ride.showMeter and camTest.creates==created+1)
+  go({Z=true,RMB=true,spec=0xFF75B33B},6)
+  go({Z=true,LMB=true,RMB=true,spec=0xFF75B33B},2)
+  assert(fixture.direct>direct and fixture.batch)
+  go({Z=true},25);assert(ride.checked and not ride.gun and not ride.returning);leave()
+  print('PASS 097 wheel hold, axes, release, rearm and view',button)
+ end
+ mounted();local n=fixture.menu;go({TAB=true,INPUT_OPEN_WHEEL_MENU=true},12);assert(not render and n==fixture.menu)
+ go({INPUT_OPEN_WHEEL_MENU=true},2);go({},15);assert(render and not ride.lastWheel and n==fixture.menu);leave()
+ print('PASS 097 no double relay or sticky OPEN on release')
+ mounted();go({LB=true,DPAD_RIGHT=true},3);go({LB=true},3);assert(not ride.lastWheel and not ride.choice and render and n==fixture.menu)
+ go({},4);go({phone=true,TAB=true},6);assert(render and not ride.lastWheel and n==fixture.menu);go({},3)
+ go({TAB=true,forbidden=true},4);assert(not ride.relay and n==fixture.menu);go({},21);assert(render);leave()
+ print('PASS 097 taxi, phone and denied selection do not inject')
+ -- One physical hit even when both capsules return the same target.
+ local function target(q,f,side)
+  scene.target={q=q,x=x-f*math.sin(h)+side*math.cos(h),y=y+f*math.cos(h)+side*math.sin(h)}
+  scene.thrust=nil
+ end
+ for _,e in ipairs({passer,car}) do
+  for _,angle in ipairs({0,math.pi*.5,-1.23}) do
+   h=angle;mounted();go({Z=true},54);local v=speed;local i=impacts;local w=scene.writes
+   target(e,.61,.18);scene.both=true;go({Z=true},1)
+   assert(ride and not ride.safety and speed>0 and speed<v and impacts==i+1 and scene.thrust and scene.thrust.q==e)
+   local force=scene.thrust;local along=-force.x*math.sin(h)+force.y*math.cos(h)
+   assert(along>1 and along<=10.5 and force.x*math.cos(h)+force.y*math.sin(h)>0)
+   if e==car then assert(force.z==0 and along<=6.6 and speed<v*.6) else assert(force.z>0 and force.z<=2.35 and speed>v*.7) end
+   go({Z=true},10);local gap=-(scene.target.x-x)*math.sin(h)+(scene.target.y-y)*math.cos(h)
+   assert(impacts==i+1 and scene.writes==w and gap>=.539 and not ride.safety and ride.kmh==0)
+   scene.target=nil;scene.both=nil;go({Z=true},70);assert(speed>=v and ride.kmh>0 and ride.checked);leave()
+   print('PASS 097 impulse, heading, spacing, cooldown, auto-resume',if e==car then 'car' else 'ped',angle)
+  end
+ end
+ h=0
+ for _,fault in ipairs({'linked','dead','stale','otherPlayer','animal','seated','hidden','mission','real','bad','pending','refuse','gone','noProbe'}) do
+  mounted();go({Z=true},32);local i=impacts;local oldY=y
+  target(if fault=='gone' or fault=='stale' then car else passer,.60,.09);protected=fault=='mission';scene[fault]=true
+  go({Z=true},2);assert(ride and y==oldY and impacts==i and not scene.thrust,fault)
+  if fault~='pending' then assert(ride.safety and speed==0,fault) end
+  scene[fault]=nil;protected=false;scene.target=nil;leave();print('PASS 097 no unsafe push',fault)
+ end
+ mounted();go({Z=true},30);scene.flow=17;target(car,.63,-.12);go({Z=true},2)
+ assert(not scene.thrust and not ride.safety);scene.flow=nil;scene.target=nil;leave()
+ print('PASS 097 vehicle pulling away does not receive a push')
+ selected=#fleet
+ for _,dt in ipairs({16,33,50,80}) do
+  mounted();go({Z=true},220);assert(ride.kmh==108);fixture.dt=dt
+  local i=impacts;local origin=y;local oldAngle=h;target(car,math.min(4.6,2.4+dt*.025),-.08)
+  go({Z=true},1);assert(not scene.thrust and not ride.safety and y>origin)
+  for j=1,14 do if scene.thrust then break end;go({Z=true},1) end
+  assert(scene.thrust and scene.thrust.y>0 and scene.thrust.y<=6.6 and scene.thrust.x<0 and scene.thrust.z==0)
+  assert(impacts==i+1 and not ride.safety and scene.target.y-y>=.539 and h==oldAngle)
+  scene.target=nil;fixture.dt=nil;wall=true;go({Z=true},2);assert(ride.safety and speed==0);wall=false;leave()
+  print('PASS 097 no distant impulse at 108 km/h, capped contact then wall',dt)
+ end
+ selected=1;h=saveH
+end
 -- 094: pure Luau, no device ownership or disabling the native LOOK actions.
 do
  for _,dt in ipairs({10,25,50}) do
@@ -666,10 +767,15 @@ for i=1,380 do
  local aim=i%89<72;local window=i%53
  local keys={RMB=aim,INPUT_LOOK_LR=if i%120<60 then 1 else -1,INPUT_LOOK_UD=if i%70<35 then .7 else -.6,
     NUMPAD0=i%69==30,scoped=window<7,loading=window>=7 and window<=16,TAB=window>=32 and window<37,Q=i<230,D=i>=230}
- frame(keys,({8,16,30,50,80})[i%5+1]);assert(ride and render and ride.camGood and camTest.creates==left)
+ local had=render;frame(keys,({8,16,30,50,80})[i%5+1]);assert(ride)
+ if keys.TAB or ride.time<(ride.wheelCam or 0) then
+  assert(not render and not ride.cam and not fixture.batch and camTest.creates==left);continue
+ end
+ if not had then left+=1 end
+ assert(render and (not had or ride.camGood) and camTest.creates==left)
  assert(math.abs(deltaAngle(camTest.yaw-ride.h))<=math.rad(45)+.00001 and math.abs(camTest.pitch)<=math.rad(15)+.00001)
 end
-leave();h=beforeHeading;print('PASS continuous camera through turns, aim release, scope, reload and selection at variable frame times')
+leave();h=beforeHeading;print('PASS continuous camera through turns, aim, scope and reload; one handoff per selection at variable frame times')
 mounted();local foreign=fixture.direct;go({RMB=true},5);camTest.other=true;go({RMB=true,LMB=true},3)
 assert(render and not ride.cam and fixture.direct==foreign);camTest.other=false;render=false;go({RMB=true},4);assert(render and ride.camGood)
 camTest.cut=true;go({RMB=true,LMB=true},2);assert(not render and not ride.cam and fixture.direct==foreign);camTest.cut=false;leave()
@@ -832,12 +938,12 @@ go({LS=true,LB=true,DPAD_LEFT=true},3);assert(not rider);go({},1)
 go({LS=true,DPAD_LEFT=true},23);assert(ride.checked and attached);go({LX=.11,LY=.10},15);assert(speed==0);head=h
 go({LX=-.45,LY=.58},80);assert(h>head and speed>3 and speed<4);head=h;go({LX=1,LY=1},60);assert(h<head and speed==25/3.6);go({LY=-1},55);assert(speed==0 and ride.checked)
 go({LS=true,DPAD_LEFT=true},2);assert(not rider);go({},2);print('PASS pad mount chord, no LB conflict, deadzone, analog speed, left right and brake')
-mounted();go({TAB=true},20);assert(ride.gun and attached and fixture.clip=='support' and fixture.owned and not fixture.batch and not locked and render and fixture.enabled.INPUT_SELECT_WEAPON and fixture.writes==0)
+mounted();go({TAB=true},20);assert(ride.gun and attached and fixture.clip=='support' and fixture.owned and not fixture.batch and not locked and not render and fixture.enabled.INPUT_OPEN_WHEEL_MENU and fixture.enabled.INPUT_SELECT_WEAPON and fixture.writes==0)
 go({},26);assert(not ride.gun and attached and ride.checked and render and ride.clip=='support' and not fixture.batch);print('PASS weapon wheel stationary and automatic restore')
 go({RMB=true},2);go({RMB=true,LMB=true,scoped=true,shot=true},6);assert(ride.gun and ride.shot and ride.scope and fixture.enabled.INPUT_ATTACK and fixture.enabled.INPUT_AIM)
 go({R=true},1);go({loading=true},48);assert(ride.gun and ride.loading and fixture.enabled.INPUT_RELOAD);go({},25);assert(ride.checked and attached and render);leave()
 print('PASS aim shot reload observation and release timing')
-mounted();go({Z=true},50);old=c;go({LY=1,LB=true},10);assert(ride.gun and render and attached and ride.carried and c>old);old=c;head=h
+mounted();go({Z=true},50);old=c;go({LY=1,LB=true},10);assert(ride.gun and not render and attached and ride.carried and c>old);old=c;head=h
 go({LT=true,RT=true,LX=.4,LY=1},25);assert(c>old and h<head and speed>2.8 and fixture.writes==0 and fixture.motion==0 and ride.actual>2.65 and ride.gun and render)
 go({LY=1},54);assert(ride.checked and attached and ride.clip=='glide' and speed==25/3.6 and render)
 go({B=true},2);assert(ride.action=='recharge' and ride.gun);leave();print('PASS running pad wheel, aim, fire, steer, glide recovery, unload')
