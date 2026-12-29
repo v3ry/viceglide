@@ -1,4 +1,4 @@
--- MR01 0.9.10 | VISE 1.2.0 | story mode only
+-- MR01 0.9.11 | VISE 1.2.0 | story mode only
 -- ZQSD/WASD / LX,LY : conduite | Tab/L1/pave *, RMB/L2, LMB/R2, R/Cercle | Numpad 5 : monter / descendre | 8 : accelerer | 2 : freiner | 4 / 6 : tourner | 0 : vue | 1/3 : garage | decimal : limite ville
 local Body = require("body_prop")
 local function log(m) vise.log('MR01: '..m) end
@@ -525,6 +525,19 @@ local function mobileHit(r,p,batch,q,probe)
  if probe.traffic and not r.trafficNoted then
   r.trafficNoted=true;log(string.format('trafic sonde d=%.2f cote=%.2f',f,side))
  end
+ -- A glancing panel outside the shove lane is a distance constraint,
+ -- not permission to move it. Retest it on the next batch; a close or
+ -- malformed return still takes the ordinary emergency path.
+ if kind=='vehicule' and math.abs(side)>=laneWidth(kind) and math.abs(side)<1.06
+  and f>.89 and f<=limit and height>.035 and height<1.79 then
+  local vx,vy=call('ENTITY::GET_ENTITY_VELOCITY','h,i32->v3',q,-1)
+  local flow=vx*fx+vy*fy
+  if math.abs(flow)<110 then
+   local reserve=.88+math.clamp(-flow*(r.driveDt+r.time-batch.time),0,1.8)
+   batch.flank=math.min(batch.flank or math.huge,f-reserve)
+   return true
+  end
+ end
  -- The extension may see a second car beyond both mandatory sweeps.
  -- It cannot be reached this step. Do not mask a nearer competing hit.
  if probe.traffic and f>batch.reach+.49 and batch.mobile and batch.mobile.q~=q then return true end
@@ -610,10 +623,23 @@ end
 -- An earlier sweep can disappear *inside* the grille, or the game can
 -- stop returning its handle. Never turn either case into one free step.
 local function lostCar(r,c,why)
- r.freeStep=0
+ local dx,dy=c.hx-r.x,c.hy-r.y
+ local gap=dy*math.cos(r.h)-dx*math.sin(r.h)
  if not c.lost then
-  c.lost=r.time;log('trafic retenue '..why)
+  c.lost=r.time
+  log(string.format('trafic retenue %s phase=%s d=%.2f v=%.1f flux=%.2f ecritures=%d',why,
+   if c.again then 'contact' else 'approche',gap,speed*3.6,c.flow or 0,c.writes or 0))
  end
+ -- A missing distant return is not a collision at our nose. Short fresh
+ -- sweeps may use only the room before the last observed surface, never
+ -- a new impulse or clearance beyond it. Keep a reserve for incoming traffic.
+ local room=gap-1.08-math.max(0,-(c.flow or 0))*(r.time-(c.t or r.time)+r.driveDt)
+ if not c.again and room>.05 and r.time-c.lost<.65 then
+  speed=math.min(speed,math.sqrt(32*room))
+  r.freeStep=math.min(r.freeStep or math.huge,room)
+  return
+ end
+ r.freeStep=0
  if r.time-c.lost>.25 then r.lostStop=true end
 end
 local function unavailable(r,p,c)
@@ -649,7 +675,7 @@ local function followContact(r,p,canRetry)
   r.bumper=nil;return
  end
  -- Even if velocity reads back as requested, release space only by measured XY.
- r.freeStep=math.min(r.freeStep or math.huge,math.max(0,gap-.54))
+ r.freeStep=math.min(r.freeStep or math.huge,math.max(0,gap-c.margin))
  -- Never launch an upright animation controller. A successful request alone
  -- did not give a physics body in 099. A refusal is not a reason to shove.
  if canRetry and c.ped and not c.loose and r.time<c.watch and math.abs(advance)<1.02 and gap<1.38 and gap>-.24 and side<.84 then
@@ -658,7 +684,7 @@ local function followContact(r,p,canRetry)
    log('chute active relax')
   end
  end
- if canRetry and (not c.ped or c.loose) and gap>-.24 and r.time<=c.untilTime and c.writes<6
+ if canRetry and not c.parked and (not c.ped or c.loose) and gap>-.24 and r.time<=c.untilTime and c.writes<(if c.ped then 6 else 2)
   and advance> -1 and advance<1.6 and gap<1.45 and r.time>=c.next then
   c.next=r.time+.025
   if not canBump(r,p,{q=c.q,kind=c.kind,x=c.hx+dx,y=c.hy+dy}) then c.untilTime=0;c.watch=0;return end
@@ -700,56 +726,95 @@ local function recentSurface(r,p)
  if car and f<-.22 and math.abs(side)<laneWidth(a.kind) then
   r.freeStep=0;r.lostStop=true;log('trafic croisement');return nil
  end
- if f>=-.22 and (car or f<=.82+speed*r.driveDt) and math.abs(side)<laneWidth(a.kind) then
+ if f>=-.22 and (car or a.guard or f<=.82+speed*r.driveDt) and math.abs(side)<laneWidth(a.kind) then
   -- A lost echo with .79 m remaining is not free road either. Retain the
   -- original deadline, so inferred hits cannot keep renewing themselves.
   return {q=a.q,kind=a.kind,x=hx,y=hy,tracked=a}
  end
  return nil
 end
-local function bump(r,p,hit)
+local bump
+do -- Keep private collision helpers out of the long-lived top-level register set.
+-- Protection is about permissions, not distance. A flagged actor several
+-- metres ahead sets a stopping line, not an instant, latched kill switch.
+-- Only use a measured surface, never the pivot of an unverified vehicle.
+local function yieldTo(r,hit,along,side)
  local q=hit.q
- local safe,reason=canBump(r,p,hit)
- if not safe then return false,reason end
+ local ped=hit.kind=='pieton'
+ if not (math.abs(side)<laneWidth(hit.kind) and along>0) then return false end
+ local margin=if ped then .66 else .99
+ local active=r.yielding==q and r.time<(r.yieldUntil or 0)
+ if along<margin-.02 and not active then return false end
+ local x,y,z=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',q,true)
+ if not ((x-hit.x)^2+(y-hit.y)^2<(if ped then 1.25 else 7)^2 and math.abs(z-r.z)<2.2) then return false end
+ local vx,vy=call('ENTITY::GET_ENTITY_VELOCITY','h,i32->v3',q,-1)
+ local closing=vx*math.sin(r.h)-vy*math.cos(r.h)
+ if not (math.abs(closing)<110) then return false end
+ local room=math.max(0,along-margin-math.clamp(closing*r.driveDt,0,1.35))
+ if not active then log(string.format('approche %s mission d=%.2f v=%.1f',hit.kind,along,speed*3.6)) end
+ r.yielding=q;r.yieldUntil=r.time+.22
+ r.freeStep=math.min(r.freeStep or math.huge,room)
+ speed=math.min(speed,math.max(.36,math.sqrt(32*room)))
+ r.nearby=hit.tracked or {q=q,kind=hit.kind,t=r.time,h=r.h,x=x,y=y,z=z,hx=hit.x,hy=hit.y,guard=true,model=call('ENTITY::GET_ENTITY_MODEL','h->u64',q)}
+ return true
+end
+bump=function(r,p,hit)
+ local q=hit.q
  local fx,fy=-math.sin(r.h),math.cos(r.h)
  local dx,dy=hit.x-r.x,hit.y-r.y
  local along,side=dx*fx+dy*fy,dx*fy-dy*fx
  if not (along>=-.28 and math.abs(side)<laneWidth(hit.kind)+.035) then return false,string.format('decale %.2f/%.2f',along,side) end
+ local safe,reason=canBump(r,p,hit)
+ if not safe then
+  if reason=='mission' and yieldTo(r,hit,along,side) then return true end
+  return false,reason
+ end
  -- Reserve the opposing car's travel during the next physics step. Never
  -- extrapolate sideways into another lane or kick a stationary car at range.
  local ped=hit.kind=='pieton'
  local vx,vy,vz=call('ENTITY::GET_ENTITY_VELOCITY','h,i32->v3',q,-1)
  local flow=vx*fx+vy*fy
  if not (math.abs(vx)<110 and math.abs(vy)<110 and math.abs(vz)<60) then return false,'vitesse' end
- local approach=if ped then 0 else math.clamp(-flow*r.driveDt,0,1.35)
- local bufferGap=.54+approach
+ local approach=if ped then 0 else math.clamp(-flow*r.driveDt,0,2.4)
+ local parked=not ped and vx*vx+vy*vy<.65^2 and math.abs(vz)<.85
+ -- Give the shell some more clearance at a parked bumper. Reduce the
+ -- closing step rather than moving the prop through the front of the car.
+ local margin=if ped then .54 elseif parked then .84 else .62
+ local bufferGap=margin+approach
+ if not ped and along>margin and flow<speed then
+  local v=if parked then 6.5 else 14
+  speed=math.min(speed,math.max(flow,0)+math.sqrt(v*v+70*math.max(0,along-bufferGap)))
+ end
  r.freeStep=math.min(r.freeStep or math.huge,math.max(0,along-bufferGap))
  r.nearby=nil
- if along>.78+math.min(.80,approach) then
+ if along>(if parked then .94 else .78)+math.min(.34,approach) then
   if hit.tracked then r.nearby=hit.tracked
   elseif (not ped or along<=math.min(4.4,1.04+(speed+26)*math.max(.034,r.driveDt))) and (not r.bumper or r.bumper.q~=q) then
    local x,y,z=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',q,true)
-   r.nearby={q=q,kind=hit.kind,t=r.time,h=r.h,x=x,y=y,z=z,hx=hit.x,hy=hit.y,model=call('ENTITY::GET_ENTITY_MODEL','h->u64',q)}
+   r.nearby={q=q,kind=hit.kind,t=r.time,h=r.h,x=x,y=y,z=z,hx=hit.x,hy=hit.y,flow=flow,parked=parked,model=call('ENTITY::GET_ENTITY_MODEL','h->u64',q)}
   end
   return true
  end
  local closing=math.min(speed+5,speed-flow)
  if closing<=.15 then return true end
- if r.bumper and r.bumper.q==q and (ped or r.time<r.bumper.again) then
+ if r.bumper and r.bumper.q==q and (ped or parked or r.bumper.parked or r.time<r.bumper.again) then
   speed=math.min(speed,math.max(0,flow)+math.max(.55,speed*math.exp(-3*r.driveDt)))
   return true
  end
  if speed<.48 then return true end
- local push=if ped then math.clamp(1+.55*closing,1.3,10.5) else math.clamp(1+.32*closing,1.1,6.6)
+ local push=if ped then math.clamp(1+.55*closing,1.3,10.5) elseif parked then math.clamp(1+.16*closing,1.1,2.4) else math.clamp(1+.32*closing,1.1,4.2)
  local lateral=math.clamp(side*2.7,-.85,.85)
  if math.abs(lateral)<.12 then lateral=0 end
  local across=push*lateral*(if ped then .8 else .38)
  local up=if ped then math.min(2.35,.17*push+.22) else 0
  local x,y,z=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',q,true)
  local goal=if ped then math.clamp(2+speed*.71+closing*.14,3,18) else math.clamp(2+speed*.58+closing*.21,3,18)
- goal=math.min(goal,math.max(0,flow)+(if ped then 24 else 17))
+ goal=math.min(goal,math.max(0,flow)+(if ped then 24 else 12))
+ -- Limit the change against the car's original motion. Do not turn
+ -- fast oncoming traffic around to match a ground-relative target.
+ if parked then goal=push elseif not ped then goal=math.min(goal,flow+12) end
  local c={q=q,kind=hit.kind,check=r.time+(if ped then .86 else .40),flow=flow,fx=fx,fy=fy,x=x,y=y,z=z,ped=ped,
-  hx=hit.x,hy=hit.y,goal=goal,across=across,up=if ped then math.clamp(1.45+.19*closing,2,4.9) else 0,
+  hx=hit.x,hy=hit.y,goal=goal,across=across,parked=parked,margin=margin,up=if ped then math.clamp(1.45+.19*closing,2,4.9) else 0,
   writes=0,watch=r.time+.70,loose=ped and call('PED::IS_PED_RAGDOLL','h->b',q),model=call('ENTITY::GET_ENTITY_MODEL','h->u64',q),again=r.time+.88,next=r.time+.025,untilTime=r.time+(if ped then .22 else .17)}
  observe(r,c)
  if ped then
@@ -758,18 +823,21 @@ local function bump(r,p,hit)
    if not c.loose then c.loose=call('PED::IS_PED_RAGDOLL','h->b',q) end
   end
   log(string.format('chute pieton relax=%s ecart=%.2f',c.fall or 'lent',side))
- else call('PHYSICS::ACTIVATE_PHYSICS','h->',q) end
+ elseif not parked then call('PHYSICS::ACTIVATE_PHYSICS','h->',q) end
  if not ped or c.loose then
   call('ENTITY::APPLY_FORCE_TO_ENTITY','h,i32,v3,v3,i32,b,b,b,b,b->',q,1,
     fx*push+fy*across,fy*push-fx*across,up,0,0,0,0,false,true,true,false,true)
-  launch(c,vx,vy,vz)
+  -- Parked cars: one small horizontal impulse only. No wake, velocity
+  -- assignment, escalation, or repeat while waiting against the same car.
+  if parked then c.untilTime=0 else launch(c,vx,vy,vz) end
  end
  r.bumper=c
  local before=speed
  speed=math.min(speed,math.max(0,flow)+speed*(if ped then .80 else .51))
- log(string.format('%s %s d=%.2f cible=%.1f m/s %.1f -> %.1f km/h',if ped and not c.loose then 'attente' else 'projection',hit.kind,along,goal,before*3.6,speed*3.6))
+ log(string.format('%s %s d=%.2f cible=%.1f m/s %.1f -> %.1f km/h',if parked then 'appui stationne' elseif ped and not c.loose then 'attente' else 'projection',hit.kind,along,goal,before*3.6,speed*3.6))
  return true
 end
+end -- bump helpers
 -- Two overlapping swept volumes, with the lower start in front of the MR01 shell.
 -- Advance only on a complete, recent pair taken along this heading. No stale pass.
 local function heldWeapon(r,p)
@@ -915,9 +983,20 @@ local function anticipate(r,p,prior,dt)
   if st~=1 or r.time-w.at>.19 then
    w.id=nil;w.x=nil
    if rolling and st==2 and buffer.readi32(w.hit,0)~=0 and r.time-w.at<.15 and math.abs(w.h-r.h)<.085 then
-    local kind=contactType(r,p,buffer.tostring(w.entity))
+    local q=buffer.tostring(w.entity)
+    local kind=contactType(r,p,q)
+    w.target=nil
     local nx,ny,nz=buffer.readf32(w.normal,0),buffer.readf32(w.normal,4),buffer.readf32(w.normal,8)
-    if (kind=='decor' or kind=='objet') and math.abs(nz)<.38 and nx*fx+ny*fy<-.65 then
+    -- Read-only early approach. No ragdoll, force or refusal at range.
+    if kind=='pieton' or kind=='vehicule' then
+     if call('ENTITY::IS_ENTITY_A_MISSION_ENTITY','h->b',q) then w.target=2
+     elseif kind=='vehicule' then
+      local vx,vy=call('ENTITY::GET_ENTITY_VELOCITY','h,i32->v3',q,-1)
+      local flow=vx*fx+vy*fy
+      if flow<speed-1 then w.target=if vx*vx+vy*vy<.65^2 then 7 else math.max(0,flow)+14 end
+     end
+    end
+    if w.target or (kind=='decor' or kind=='objet') and math.abs(nz)<.38 and nx*fx+ny*fy<-.65 then
      w.x=buffer.readf32(w.pos,0);w.y=buffer.readf32(w.pos,4);w.untilTime=r.time+.11
     end
    end
@@ -931,10 +1010,10 @@ local function anticipate(r,p,prior,dt)
   local dx,dy=w.x-r.x,w.y-r.y
   local d=dx*fx+dy*fy
   if d>.55 and d<42 and math.abs(dx*fy-dy*fx)<.43 then
-   local cap=math.max(3,prior-21*dt,math.sqrt(27*math.max(0,d-1.1-.17*speed)))
+   local cap=math.max(3,prior-21*dt,math.sqrt((w.target or 0)^2+27*math.max(0,d-1.1-.17*speed)))
    if cap<speed then
     if r.time>=(r.earlyAt or 0) then
-     log(string.format('freinage anticipe d=%.1f v=%.1f',d,speed*3.6));r.earlyAt=r.time+1.6
+     log(string.format('freinage anticipe d=%.1f v=%.1f type=%s',d,speed*3.6,if w.target then 'mobile' else 'fixe'));r.earlyAt=r.time+1.6
     end
     speed=cap
    end
@@ -953,7 +1032,28 @@ local function anticipate(r,p,prior,dt)
   w.next=r.time+.055
  end
 end
-local function clearPath(r,p,want)
+local clearPath
+do
+-- A descending sweep may finish below the road AFTER the wheel has landed.
+-- An underside can never clear the path. On a low, backwards-facing return
+-- under the projected lane, re-sweep once from the ground, holding XY only.
+local function groundRetry(r,b,probe)
+ if r.flight or r.bankRetry and not b.bankRetry then return false end
+ local nz=buffer.readf32(probe.norm,8)
+ if not (nz>=-1.02 and nz<-.76) then return false end
+ local x,y,z=buffer.readf32(probe.pos,0),buffer.readf32(probe.pos,4),buffer.readf32(probe.pos,8)
+ local fx,fy=-math.sin(b.h),math.cos(b.h)
+ local f=(x-b.x)*fx+(y-b.y)*fy
+ local side=(x-b.x)*fy-(y-b.y)*fx
+ if not (f>=-.12 and f<=b.reach+.53 and math.abs(side)<.50) then return false end
+ local landed=b.air and b.slope<0 and r.time<=(r.settle or 0)
+ local floor,n=floorAt(x,y,math.max(z+.48,r.z+.52))
+ if not (floor and n>.51 and n<=1.02 and z-floor>-.62) then return false end
+ if z-floor>=.11 and not (landed and z-b.z<-.24 and z-floor<.36) then return false end
+ if not landed and (math.abs(z-floor)>.085 or math.abs(floor-r.z)>.19) then return false end
+ return profileAt(x,y,floor,b.h)~=nil
+end
+clearPath=function(r,p,want)
  r.freeStep=nil;r.lostStop=false
  local held=if want or r.probes then heldWeapon(r,p) else nil
  local batch=r.probes;local clear=false
@@ -976,6 +1076,9 @@ local function clearPath(r,p,want)
       end
       if probe.traffic and contactType(r,p,q)~='vehicule' then
        -- Supplement only: the mandatory mixed tests still evaluate all types.
+      elseif q==nullHandle and groundRetry(r,batch,probe) then
+       if not batch.bankRetry then log(if batch.air then 'reception resonde sol' else 'relief resonde sol') end
+       batch.bankRetry=true;batch.recheck=true;batch.level=true
       elseif q==nullHandle and rampSurface(r,batch,probe) then
        -- Still consume every other result, including armed overlap probes.
       elseif q==nullHandle and not r.flight and buffer.readf32(probe.norm,8)>=.70
@@ -1028,6 +1131,10 @@ local function clearPath(r,p,want)
    local lateral=math.abs(dx*math.cos(batch.h)+dy*math.sin(batch.h))
    local passed=(r.y-batch.y)*math.cos(batch.h)-(r.x-batch.x)*math.sin(batch.h)
    if along>batch.reach-.24 or lateral>.16 or math.abs(r.z-batch.z-batch.slope*passed)>.30 then clear=false end
+   if clear and batch.flank then
+    local room=math.max(0,batch.flank-passed)
+    r.freeStep=room;speed=math.min(speed,math.max(.45,math.sqrt(32*room)))
+   end
   end
   r.probes=nil
  end
@@ -1044,7 +1151,8 @@ local function clearPath(r,p,want)
   end
   local drop=math.max(0,r.z-(r.ground or r.z))
   local slope=math.clamp((batch and batch.rise) or r.road or 0,-1.08,1.19)
-  if r.flight then slope=math.clamp(r.flight/math.max(5,speed),-.64,.55) end
+  if r.flight then slope=math.clamp(r.flight/math.max(5,speed),-.64,.55)
+  elseif batch and (batch.air or batch.level) then slope=math.clamp(r.road or 0,-.8,.8) end
   local nextBatch={reach=reach,air=r.flight~=nil,h=r.h,time=r.time,x=r.x,y=r.y,z=r.z,armed=r.gun,exclude=extra,drop=drop,slope=slope}
   if clear and batch.edge then
    local passed=(r.y-batch.y)*math.cos(batch.h)-(r.x-batch.x)*math.sin(batch.h)
@@ -1108,6 +1216,7 @@ local function clearPath(r,p,want)
  end
  return clear and not blocked,blocked
 end
+end -- clearPath helpers
 local function bone(p,name)
  local h=vise.joaat(name);if h>=2147483648 then h-=4294967296 end
  local id=call('ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME','h,i32->i32',p,h)
@@ -2069,4 +2178,4 @@ local function tick()
 end
 vise.on_tick(function() local ok,e=pcall(tick);if not ok then pcall(stop,tostring(e)) end end)
 vise.on_unload(stop)
-log('0.9.10 | Tab/LB/* armes | relax | trafic | terrain continu | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
+log('0.9.11 | Tab/LB/* armes | relax | approche | reception | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
