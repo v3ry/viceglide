@@ -1,4 +1,4 @@
--- MR01 0.9.2 | VISE 1.2.0 | story mode only
+-- MR01 0.9.3 | VISE 1.2.0 | story mode only
 -- ZQSD/WASD / LX,LY : conduite | Tab/L1, RMB/L2, LMB/R2, R/Cercle | Numpad 5 : monter / descendre | 8 : accelerer | 2 : freiner | 4 / 6 : tourner | 0 : vue
 local Body = require("body_prop")
 local function log(m) vise.log('MR01: '..m) end
@@ -133,22 +133,56 @@ local FAR,PITCH=3.65,-math.atan(.11)
 local function deltaAngle(x) return math.atan2(math.sin(x),math.cos(x)) end
 local ARC,TILT=math.pi/4,math.rad(32)
 local lookX,lookY=vise.joaat('INPUT_LOOK_LR'),vise.joaat('INPUT_LOOK_UD')
--- 092: keep look independent of aim and steering. VISE has already removed
--- the pad dead zone. Sample both axes as a pair, without mixing two devices.
+-- 093: the game can give the scripted camera *no* INPUT_LOOK events.
+-- Poll an optional VISE DirectInput/XInput adapter only during active free look.
+-- Treat mouse counts as displacement, never as a per-second stick value.
 local VERTICAL=math.rad(15)
+local axes=vise.events
+if axes and axes.on and axes.emit then
+ local ok=pcall(axes.on,'mr01.look.axes',function(a)
+  local r=ride
+  if not r or not r.pollLook or type(a)~='table' then return end
+  local x,y,rx,ry=a.x,a.y,a.rx,a.ry
+  if type(x)~='number' or type(y)~='number' or type(rx)~='number' or type(ry)~='number' then return end
+  if not (math.abs(x)<=2048 and math.abs(y)<=2048 and math.abs(rx)<=1000 and math.abs(ry)<=1000) then return end
+  r.axes={x,y,rx*.001,ry*.001,r.time}
+  if r.devices~=a.devices then
+   r.devices=a.devices;log('camera DirectInput/XInput : peripheriques='..tostring(a.devices))
+  end
+ end)
+ if not ok then axes=nil end
+else axes=nil end
 local function lookAxis(id)
- local ok,v=pcall(call,'PAD::GET_CONTROL_UNBOUND_NORMAL','i32,u32->f32',2,id)
- if ok and type(v)=='number' and math.abs(v)>.001 then return math.clamp(v,-1,1) end
+ local ok,v=pcall(call,'PAD::GET_CONTROL_UNBOUND_NORMAL','i32,u32->f32',0,id)
+ if ok and type(v)=='number' and math.abs(v)>.0001 then return math.clamp(v,-1,1) end
+ ok,v=pcall(call,'PAD::GET_CONTROL_UNBOUND_NORMAL','i32,u32->f32',2,id)
+ if ok and type(v)=='number' and math.abs(v)>.0001 then return math.clamp(v,-1,1) end
  local read,value=pcall(call,'PAD::GET_CONTROL_NORMAL','i32,u32->f32',0,id)
- return if read and type(value)=='number' and math.abs(value)>.001 then math.clamp(value,-1,1) else 0
+ return if read and type(value)=='number' and math.abs(value)>.0001 then math.clamp(value,-1,1) else 0
 end
-local function lookPair()
+local function lookPair(r)
+ local a=r.axes;r.axes=nil
+ local x=(if key('NUMPAD9') then 1 else 0)-(if key('NUMPAD7') then 1 else 0)
+ local y=(if key('ADD') then 1 else 0)-(if key('SUBTRACT') then 1 else 0)
+ if x~=0 or y~=0 then return x,y,'pave' end
+ if a and r.time-a[5]<=.09 then
+  if a[1]~=0 or a[2]~=0 then
+   r.mouseUntil=r.time+.055
+   return a[1],-a[2],'souris-DI'
+  end
+  if a[3]^2+a[4]^2>.04 then
+   local scale=math.sqrt(a[3]^2+a[4]^2)
+   local rate=math.min(1,(scale-.2)/.8)/scale
+   return a[3]*rate,a[4]*rate,'stick-XI'
+  end
+ end
+ if r.time<(r.mouseUntil or 0) then return 0,0,'-' end
  local rx,ry=0,0
  if input.pad_axis then rx=input.pad_axis('RX') or 0;ry=input.pad_axis('RY') or 0 end
  if rx==rx and ry==ry and rx*rx+ry*ry>.0036 then
   return math.clamp(rx,-1,1),math.clamp(ry,-1,1),'stick'
  end
- return lookAxis(lookX),-lookAxis(lookY),'souris'
+ return lookAxis(lookX),-lookAxis(lookY),'jeu'
 end
 local function trackLook(r,dt)
  local locked=r.lastWheel or r.time<(r.wheelGrace or 0) or
@@ -161,25 +195,37 @@ local function trackLook(r,dt)
  end
  local side,up,source=0,0,'-'
  if not locked and r.render and r.camGood~=false then
-  side,up,source=lookPair()
+  r.pollLook=true
+  if axes and not pcall(axes.emit,'mr01.look.poll',true) then axes=nil end
+  side,up,source=lookPair(r)
   -- Only suppress the underlying gameplay orbit after sampling. The phone
   -- and weapon wheel keep both axes, including the wheel closing grace time.
   call('PAD::DISABLE_CONTROL_ACTION','i32,u32,b->',0,lookX,true)
   call('PAD::DISABLE_CONTROL_ACTION','i32,u32,b->',0,lookY,true)
+ else r.pollLook=false;r.axes=nil;r.mouseUntil=nil end
+ if side~=0 or up~=0 then
+  if r.lookSource~=source and r.time>=(r.lookLog or 0) then
+   log('camera mouvement : '..source);r.lookLog=r.time+1
+  end
+  r.lookSource=source
  end
- if side~=0 or up~=0 then r.lookSource=source end
  -- Keep the initial slightly downward framing until the first manual tilt
  -- or aim. Never recenter a user-selected angle on trigger release.
  if aimed and not r.pitchChosen then r.pitchChosen=true;r.lookPitch=0 end
  if up~=0 then r.pitchChosen=true end
  local turn=if aimed then 2.85 else 3.12
- r.sightYaw=math.clamp(r.sightYaw-side*turn*dt,-ARC,ARC)
+ local dx,dy=side*turn*dt,up*(if aimed then 2.07 else 1.72)*dt
+ if source=='souris-DI' then
+  local gain=if aimed then .0013 else .0018
+  dx=math.clamp(side*gain,-.38,.38);dy=math.clamp(up*gain,-.30,.30)
+ end
+ r.sightYaw=math.clamp(r.sightYaw-dx,-ARC,ARC)
  if aimed then
   -- The wrist and reticle retain their wider travel. Anchor the first
   -- aiming frame at the existing free-look pitch, not at the horizon.
   if not r.wasAiming then r.sightPitch=r.lookPitch end
   local old=r.sightPitch
-  r.sightPitch=math.clamp(old+up*2.07*dt,-TILT,TILT)
+  r.sightPitch=math.clamp(old+dy,-TILT,TILT)
   if r.sightPitch~=old then
    -- Distribute the remaining travel to the requested stop. Even if aim
    -- began at a stop, reversing should move both camera and reticle at once.
@@ -188,7 +234,7 @@ local function trackLook(r,dt)
    r.lookPitch=math.clamp(r.lookPitch+(sign*VERTICAL-r.lookPitch)*step,-VERTICAL,VERTICAL)
   end
  else
-  r.lookPitch=math.clamp(r.lookPitch+up*1.72*dt,-VERTICAL,VERTICAL)
+  r.lookPitch=math.clamp(r.lookPitch+dy,-VERTICAL,VERTICAL)
   r.sightPitch=r.lookPitch
  end
  r.wasAiming=aimed
@@ -210,7 +256,7 @@ local function releaseCam(r)
   pcall(call,'CAMERA::SET_CAM_ACTIVE','i32,b->',id,false)
   pcall(call,'CAMERA::DESTROY_CAM','i32,b->',id,false)
  end
- r.cam=nil;r.render=nil;r.prevCam=nil;r.camGood=nil;r.fov=nil;r.missed=0;r.audit=0
+ r.pollLook=false;r.axes=nil;r.cam=nil;r.render=nil;r.prevCam=nil;r.camGood=nil;r.fov=nil;r.missed=0;r.audit=0
 end
 local function engage(r)
  call('CAMERA::SET_CAM_ACTIVE','i32,b->',r.cam,true)
@@ -778,25 +824,70 @@ local function clipCount(p)
  if count>=0 and count<=999 then return count,buffer.tostring(uid),uid end
  return nil
 end
+-- 093: allow-list by equipped spec, NOT by clip capacity or the whole rifle
+-- group. Burst pistols, ordinary pistols, semi-auto shotguns and unknowns
+-- stay single-press. Native calls still own the projectile, clip and reload.
+local intervals={
+ [0x58A6DAA2]=.085,[0x62315124]=.19, -- polymer_auto / shotgun_auto
+ [0x78F78BAD]=.085,[0x5EA6E528]=.105,[0x3B209582]=.09,[0x42A2194A]=.09,
+ [0x9B877501]=.085,[0xEDDA1BF8]=.085,[0x241C85A2]=.085,[0x817F229B]=.09,
+ [0xD20C3144]=.12,[0x298D4E30]=.10,[0x1CDD313E]=.095,[0x01B42DD9]=.10,
+ [0x5DD5E66D]=.10,[0xB371B958]=.095,[0xD1882243]=.105,[0xF2FB85F4]=.10,
+}
+-- Some paths report the base weapon rather than the inventory spec.
+for _,name in ipairs({'AUTORIFLE_ASSAULT','AUTORIFLE_BATTLE','AUTORIFLE_BULLPUP','AUTORIFLE_CARBINE',
+ 'AUTORIFLE_SPECIAL','SMG_ASSAULT','SMG_COMPACT','SMG_HEAVY','SMG_MACHINE','SMG_MICRO',
+ 'SMG_TACTICAL','HEAVY_COMBATMG','SHOTGUN_AUTO'}) do
+ intervals[vise.joaat('WEAPON_'..name)]=if name=='SHOTGUN_AUTO' then .19 else .10
+end
+local function equipped(p)
+ local out=buffer.create(16)
+ if call('WEAPON::GET_CURRENT_PED_WEAPON','h,buf,i32,b->b',p,out,0,false) then
+  return buffer.readu32(out,0)
+ end
+ return nil
+end
+local function autoInterval(key)
+ local gap=intervals[key]
+ if not gap then return nil end
+ local tuning=vise.weapon and vise.weapon.tuning
+ if tuning and tuning.get_field then
+  local ok,field=pcall(tuning.get_field,key,'time_between_shots')
+  if ok and type(field)=='table' and type(field.value)=='number' and field.value>=.045 and field.value<=1 then
+   return field.value
+  end
+ end
+ return gap
+end
+local function cancelHold(r)
+ if r.burst then
+  log(string.format('maintien : demandes=%d baisses=%d duree=%.2f',r.burst.sent,r.burst.spent,r.time-r.triggerAt))
+  r.burst=nil
+ end
+end
 local function inspectShot(p,r)
  local e=r.requestShot
  if not e then return end
  if r.shot then e.seen=true end
- if r.time<e.at and not e.seen then return end
+ if r.time<e.at and not e.seen and (not e.hold or r.time<e.probe) then return end
  local ok,n,id=pcall(clipCount,p)
  local same=ok and n~=nil and e.id~=nil and id==e.id
  local spent=same and n<e.count
  if spent and n==0 then r.emptyCheck=id end
  if spent or r.time>=e.at then
+  if e.hold and e.hold==r.burst then
+   if spent then e.hold.spent+=1
+   else cancelHold(r);r.suppress=true end -- no blind repeats on a dry/ignored request
+  end
   log(string.format('detente bilan : tir=%s chargeur=%s=>%s baisse=%s',tostring(e.seen),tostring(e.count),if same then tostring(n) else '?',tostring(spent)))
   r.requestShot=nil
  end
 end
--- Aim without the on-foot task. Ask the existing weapon to fire ONCE for a
--- fresh physical click. No delayed shot on release, synthetic bullet or ammo edit.
-local function directShot(p,r,recovery)
- if not r.rawAim or not r.rawFire or r.forwarded or r.triggerSeen or not r.aimPoint or not r.armOwned or r.scope or r.shot then return end
- if r.time-r.triggerAt>.16 or r.time<(r.gap or 0) or not r.checked or r.returning or r.blend then return end
+-- Re-evaluate the live target at each request; no timer callback can shoot.
+local function directShot(p,r,recovery,hold)
+ if not r.rawAim or not r.rawFire or not r.aimPoint or not r.armOwned or r.scope or r.shot then return end
+ if not hold and (r.forwarded or r.triggerSeen or r.time-r.triggerAt>.16) then return end
+ if r.time<(r.gap or 0) or not r.checked or r.returning or r.blend or r.requestShot then return end
  if vise.gameui and vise.gameui.phone and vise.gameui.phone.is_open and vise.gameui.phone.is_open() then r.suppress=true;return end
  if not call('CAMERA::IS_SCREEN_FADED_IN','->b') or not ownView(r) then
   log('detente suspendue : camera ou transition');r.suppress=true;return
@@ -805,16 +896,29 @@ local function directShot(p,r,recovery)
  local known,count,uid=pcall(clipCount,p)
  if not known then count=nil;uid=nil end
  r.forwarded=true
- if count==0 then log('detente : chargeur vide');return end
+ if count==0 then r.emptyCheck=uid;log('detente : chargeur vide');return end
+ if hold and (not count or uid~=hold.id) then r.suppress=true;cancelHold(r);return end
  if recovery then
   if not count or count<=0 or uid~=recovery.id or count>recovery.count or r.requestShot then return end
-  log('reprise : nouveau clic confirme sur chargeur '..count..' malgre pret=false')
+  if not hold then log('reprise : nouveau clic confirme sur chargeur '..count..' malgre pret=false') end
  end
- r.gap=r.time+.135
+ if not hold and uid and uid~=nullHandle and count then
+  local read,key=pcall(equipped,p)
+  if not read then key=nil end
+  local gap=if key then autoInterval(key) else nil
+  if key~=r.lastSpec or not r.specLogged then
+   r.lastSpec=key;r.specLogged=true
+   log(string.format('arme : %08X mode=%s intervalle=%.3f',key or 0,if gap then 'auto' else 'clic',gap or .135))
+  end
+  if gap then hold={id=uid,interval=gap,sent=0,spent=0,key=key} end
+ end
+ local delay=if hold then hold.interval else .135
+ r.gap=r.time+delay
  -- Match the in-game 0xEA479CCD story call: ped, vector, 1, -1.0, 0, -1.0.
  local ok,reason=pcall(call,'PED::_SHOOT_TRIGGER_AT_COORDS','h,v3,i32,f32,i32,f32->',p,target[1],target[2],target[3],1,-1.0,0,-1.0)
- if not ok then log('detente refusee '..tostring(reason));return end
- r.requestShot={count=count,id=uid,seen=false,at=r.time+.115}
+ if not ok then cancelHold(r);r.suppress=true;log('detente refusee '..tostring(reason));return end
+ if hold then r.burst=hold;hold.sent+=1 end
+ r.requestShot={count=count,id=uid,seen=false,hold=hold,probe=r.time+math.min(.06,delay),at=r.time+(if hold then math.max(.18,delay) else .115)}
  log(string.format('detente demandee : cap=%.1f pitch=%.1f XY=%.1f chargeur=%s',math.deg(r.armYaw),math.deg(r.armPitch),r.actual*3.6,tostring(count)))
 end
 -- 090: 0=>8 and 0=>30 were real clip increases but READY remained false.
@@ -887,12 +991,29 @@ local function serviceMagazine(p,r,wheel)
  log(string.format('recharge %s : chargeur=%d attente GUID',if manual then 'manuelle' else 'auto',n))
 end
 local function trigger(p,r,wheel)
- if not r.rawFire then r.triggerAt=nil;r.received=false;r.suppress=false;return end
+ if not r.rawFire then cancelHold(r);r.triggerAt=nil;r.received=false;r.suppress=false;return end
+ local hold=r.burst
+ if hold then
+  if wheel or not r.rawAim or r.action~='tir' or r.scope or r.time<(r.wheelGrace or 0)
+   or r.suppress or (vise.gameui and vise.gameui.phone and vise.gameui.phone.is_open and vise.gameui.phone.is_open())
+   or not ownView(r) or not call('CAMERA::IS_SCREEN_FADED_IN','->b')
+   or call('ANIMSCENE::_IS_CUTSCENE_PLAYING','->b') or call('CAMERA::IS_CINEMATIC_CAM_RENDERING','->b') then
+   cancelHold(r);r.suppress=true;return
+  end
+  if r.loading or r.magazine then
+   if not r.magazine or r.magazine.id~=hold.id or r.magazine.before~=0 then cancelHold(r);r.suppress=true end
+   return
+  end
+  if r.dryId==hold.id then cancelHold(r);r.suppress=true;return end
+  if r.shot or r.requestShot or r.time<(r.gap or 0) or hold.spent<hold.sent then return end
+  local read,key=pcall(equipped,p)
+  if not read or key~=hold.key then cancelHold(r);r.suppress=true;return end
+ end
  if wheel or r.loading or r.magazine or r.action~='tir' or r.time<(r.wheelGrace or 0) then r.suppress=true end
  if r.suppress then return end
  if not r.triggerAt then r.triggerAt=r.time;r.triggerSeen=false;r.forwarded=false;r.noted=false end
  if r.shot then r.triggerSeen=true end
- if r.triggerSeen or r.forwarded then return end
+ if not hold and (r.triggerSeen or r.forwarded) then return end
  local live=pressed(FIRE)
  if live then r.received=true end
  local armed=call('WEAPON::IS_PED_ARMED','h,i32->b',p,4)
@@ -903,13 +1024,14 @@ local function trigger(p,r,wheel)
   log(string.format('clic entree=%s arme=%s pret=%s air=%s vise=%s XY=%.1f cible=%s appuis=%s demande=%s',tostring(live),tostring(armed),tostring(can),tostring(air),tostring(r.scope),r.actual*3.6,tostring(r.aimPoint~=nil),tostring(r.checked and not r.blend),tostring(r.rawAim)))
   r.noted=true;r.fireReady=ready
  end
- -- Only a fresh physical press on the verified refilled item can recover
- -- from a latched false READY. Never relay an old click or bypass a real reload.
+ -- Only a fresh press or a continuously held, confirmed automatic burst on
+ -- the same refilled weapon can recover from a latched false READY.
+ if hold and (not armed or air) then cancelHold(r);r.suppress=true;return end
  if can and r.loadedClip then r.loadedClip.blocked=false end
  local recovery=if armed and not air and not r.scope and not can and r.loadedClip and r.loadedClip.blocked then r.loadedClip else nil
  if not ready and not recovery then return end
  if call('ANIMSCENE::_IS_CUTSCENE_PLAYING','->b') or call('CAMERA::IS_CINEMATIC_CAM_RENDERING','->b') or not ownView(r) then return end
- if not r.scope then directShot(p,r,recovery);return end
+ if not r.scope then directShot(p,r,recovery,hold);return end
  -- One bridge only for a missed physical press, not another shot on an active action.
  if not live and not r.received then
   r.forwarded=true
@@ -937,7 +1059,7 @@ local function gunControl(p,r,want,wheel)
  local px,py=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',p,true)
  if (px-r.x)^2+(py-r.y)^2>.60^2 then return 'lost' end
  if not want then
-  clearArms(r);r.focus=false;r.carried=nil;r.emptyCheck=nil;r.magazine=nil;r.requestShot=nil
+  cancelHold(r);clearArms(r);r.focus=false;r.carried=nil;r.emptyCheck=nil;r.magazine=nil;r.requestShot=nil
   r.gun=false;r.returning=true;r.lastWheel=false;r.shot=false;r.scope=false;r.loading=false
   r.checked=false;r.sample=r.time+.24;r.wristAt=0;r.handDeadline=r.time+1.02
   log('armes : retour '..r.clip);return 'restoring'
@@ -1103,7 +1225,7 @@ local function tick()
  updateCam(r,dt)
  if r.gun then
   inspectShot(p,r)
-  if r.magazine and r.rawFire then r.suppress=true end
+  if r.magazine and r.rawFire and not r.burst then r.suppress=true end
   if not r.reloadFault then
    local ran,err=pcall(serviceMagazine,p,r,wheel)
    if not ran then r.magazine=nil;r.reloadFault=true;log('recharge suspendue : '..tostring(err)) end
@@ -1120,4 +1242,4 @@ local function tick()
 end
 vise.on_tick(function() local ok,e=pcall(tick);if not ok then pcall(stop,tostring(e)) end end)
 vise.on_unload(stop)
-log('0.9.2 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | souris / stick droit | camera 90 H x 30 V | reprise apres recharge')
+log('0.9.3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | DirectInput/XInput + pave 7/9 +/- | camera 90 H x 30 V | tir auto')

@@ -6,12 +6,13 @@ Mod solo en Luau pour **VISE 1.2.0** et le mode histoire de GTA VI `1.0.2.1`. La
 
 *Rendu Blender. Les matériaux changent dans le jeu.*
 
-## Version 0.9.2
+## Version 0.9.3
 
-- **Caméra** : la souris et le stick droit orientent la vue même sans arme et sans maintenir la visée. Débattement horizontal de 90° (45° de chaque côté du cap de la roue), vertical de 30° (15° au-dessus et en dessous de l’horizon). Relâcher le stick ou la visée conserve l’angle choisi. Le pavé 0 alterne entre cadrage large et proche. La roue des armes et le téléphone gardent leurs commandes.
-- **Visée** : la caméra parcourt tout le secteur horizontal, au lieu de s’arrêter avant le viseur. La main et le viseur conservent leur propre course verticale. Le tir et la recharge de la [v0.9.1](https://github.com/v3ry/monoroue-leonida/tree/v0.9.1), confirmés en jeu, sont conservés.
-- **Recharge** : en 0.9.0 les chargeurs de 8 et 30 cartouches se remplissaient, mais le jeu signalait toujours que l’arme n’était pas prête. La MR01 ne lance plus de tâche de recharge à pied. Elle laisse le jeu recharger, puis demande si nécessaire une seule recharge par identifiant de l’arme équipée. Si le chargeur se remplit mais reste bloqué, le script demande de reprendre cette même arme en main et peut transmettre une nouvelle pression après vérification du chargeur. Aucune écriture de munitions, aucun projectile ajouté, aucun tir différé à la fin de la recharge. En cas de manque de réserve, utiliser R ou Cercle / B après réapprovisionnement.
-- **Contrôle en jeu** : sans viser, regarder à gauche, à droite, en haut et en bas. Refaire en visée puis la relâcher. Dans `vise.log`, `secteur : rendu` et `vertical` indiquent les angles mesurés en degrés ; `commande` donne les angles envoyés. Comparer les modes `libre` et `visee`. Après une recharge, vérifier `recharge confirmee : 0=>N` puis `detente bilan : tir=true` avec `baisse=true` sur la même arme.
+- **Caméra** : sur la 0.9.2, les angles commandés et affichés coïncidaient, mais aucun mouvement ne remontait pendant l’essai. Le module indépendant `mr01-look.asi` lit les déplacements relatifs DirectInput de la souris en mode non exclusif et le stick droit XInput quand la MR01 lui demande des axes et que le jeu est au premier plan. Pas de modification du noyau, de déplacement du curseur ou d’enregistrement des clics. Les entrées VISE et les axes du jeu restent disponibles en secours.
+- **Cadrage** : ±45° par rapport à la roue et ±15° par rapport à l’horizon, avec ou sans visée. Le pavé 7/9 et +/− permet aussi de vérifier la rotation si un périphérique ne répond pas. Le téléphone et la sélection d’armes gardent leurs commandes.
+- **Tir maintenu** : viser puis maintenir le tir. Sur les modèles automatiques reconnus, chaque nouvelle demande attend une baisse du chargeur, la fin du tir natif et la cadence de l’arme si elle est disponible. Les armes non reconnues, semi-automatiques et à rafale limitée conservent une demande par pression. Le jeu reste seul responsable des projectiles et des munitions. La pose 079 et le bras droit ne changent pas.
+- **Recharge** : en fin de chargeur, la rafale peut reprendre sur la même arme si les deux commandes sont restées enfoncées et si le remplissage est confirmé. Relâcher, changer d’arme ou ouvrir le téléphone interrompt le maintien. Pas de tir différé après relâchement.
+- **Contrôle en jeu** : rechercher `MR01 look 0.9.3`, `camera mouvement`, `secteur : rendu` et `commande` dans `vise.log`. Comparer `arme : … mode=auto`, `maintien : demandes=… baisses=…` et les bilans du chargeur. Les tests hors jeu ne confirment ni les entrées physiques en jeu ni la cadence réelle.
 
 La référence [v0.8.9](https://github.com/v3ry/monoroue-leonida/tree/v0.8.9) garde le tir au pistolet validé en jeu, la posture 079 et le bras droit. Ces versions utilisent les mêmes ressources. Pour revenir à cette version, seul le script change.
 
@@ -21,18 +22,24 @@ La référence [v0.8.9](https://github.com/v3ry/monoroue-leonida/tree/v0.8.9) ga
 |---|---|---|
 | Monter ou descendre | 5 du pavé numérique | L3 / LS + croix directionnelle gauche |
 | Avancer, freiner, tourner | ZQSD ou WASD, ou pavé 8 / 2 / 4 / 6 | Stick gauche |
-| Orienter la caméra | Souris | Stick droit |
+| Orienter la caméra | Souris ou pavé 7/9 (gauche/droite) et +/− (haut/bas) | Stick droit |
 | Vue large / proche | 0 du pavé numérique | — |
 | Roue des armes | Tab | L1 / LB |
 | Viser | Clic droit + souris | L2 / LT + stick droit |
-| Tirer | Clic gauche | R2 / RT |
+| Tirer (maintenir sur une automatique) | Clic gauche | R2 / RT |
 | Recharger | R | Cercle / B |
 
-Activer Verr Num pour le pavé. La visée MR01 est prévue pour le pistolet. Utiliser une nouvelle pression pour chaque tir. En cas de problème de posture, maintenir le frein au montage pour choisir la pose 071 de secours.
+Activer Verr Num pour le pavé. Pour tester le tir continu, prendre par exemple un VF5 ou un Duke 556. Les armes longues gardent la posture à une main de la MR01. En cas de problème de posture, maintenir le frein au montage pour choisir la pose 071 de secours.
 
 ## Installation
 
-**Sur une MR01 déjà équipée du modèle et des deux poses**, sauvegarder l’ancien script hors de `scripts/`, puis copier `scripts/monoroue.luau` dans le dossier du même nom, à pied ou jeu fermé. Ne pas remplacer le noyau VISE, les autres scripts ou les sauvegardes. Vérifier la version `MR01:` dans `vise.log`.
+**Mise à jour et module caméra** : fermer le jeu. Sauvegarder l’ancien script hors de `scripts/`, puis y copier `scripts/monoroue.luau`. Pour utiliser le module, depuis une invite de développement MSVC x64 (Windows SDK installé), exécuter dans `input/` :
+
+```bat
+build.cmd "C:\chemin\vers\VISE-1.2.0\sdk\include"
+```
+
+La compilation lance un test isolé de chargement, de l’API VISE et du périphérique DirectInput. Copier uniquement `mr01-look.asi` dans `plugins/`, puis lancer le jeu. Le pavé et les axes de secours restent utilisables sans le module. Pour le retirer, supprimer uniquement `plugins/mr01-look.asi` jeu fermé. Ne pas remplacer `vise_core.dll`, les autres plugins, les scripts voisins ou les sauvegardes. Vérifier la version `MR01:` dans `vise.log`.
 
 **Installation initiale** : jeu fermé, VISE 1.2.0 avec VFS, Luau et `scripts/lib/body_prop.luau` du SDK. Ce dépôt fournit le modèle source et les poses originales ; il ne contient ni le jeu, ni les fichiers donneurs, ni les binaires de VISE.
 

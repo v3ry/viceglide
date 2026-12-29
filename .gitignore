@@ -15,3 +15,11 @@ donor*/
 local*/
 out*/
 .venv/
+# Local native camera build products (keep model/*.obj)
+/input/*.obj
+/input/*.asi
+/input/*.exe
+/input/*.lib
+/input/*.exp
+/input/*.pdb
+/input/*.ilk

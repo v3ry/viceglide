@@ -63,7 +63,15 @@ local gear=string.rep('g',16);local weapon=string.rep('w',16);local crate=string
 fixture.enabled={};fixture.writes=0;fixture.fires=0;fixture.vx=0;fixture.vy=0;fixture.motion=0;fixture.ik=1;fixture.detaches=0
 local hud
 fixture.direct=0;fixture.reloads=0;fixture.refills=0;fixture.lookBlocks=0
-local vise={gameui={phone={is_open=function() return k.phone end}},ui={on_hud=function(fn) hud=fn end,viewport_size=function() return 1920,1080 end,draw_line=function(s,t) fixture.dot={s,t} end},joaat=function(n) return table.find(ids,n) or n end,anim={
+local vise={events={on=function(name,cb) assert(name=='mr01.look.axes');fixture.axes=cb;return 1 end,
+ emit=function(name,payload)
+  assert(name=='mr01.look.poll' and payload==true)
+  if k.axesPacket then fixture.axes(k.axesPacket) end
+  return true
+ end},weapon={tuning={get_field=function(key,field)
+  assert(key==fixture.spec and field=='time_between_shots')
+  if fixture.interval then return {value=fixture.interval} end
+ end}},gameui={phone={is_open=function() return k.phone end}},ui={on_hud=function(fn) hud=fn end,viewport_size=function() return 1920,1080 end,draw_line=function(s,t) fixture.dot={s,t} end},joaat=function(n) return table.find(ids,n) or n end,anim={
  pose={is_available=function() return not fixture.noAPI end,
  set_many=function(p,rows,o)
   assert(p==player and #p==16 and o.ttl==180 and not o.additive and o.weight==1 and not locked and render)
@@ -126,7 +134,7 @@ local vise={gameui={phone={is_open=function() return k.phone end}},ui={on_hud=fu
    local scale=.5/math.tan(math.rad(camTest.fov*.5))/depth
    buffer.writef32(z,0,.5+lateral*scale*9/16);buffer.writef32(out,0,.5-(rise*math.cos(camTest.pitch)-f*math.sin(camTest.pitch))*scale) else buffer.writef32(out,0,.8-b*.27) end;return true
  elseif n=='PAD::GET_CONTROL_NORMAL' then assert(p==0 and s=='i32,u32->f32');return k['raw_'..a] or 0
- elseif n=='PAD::GET_CONTROL_UNBOUND_NORMAL' then assert(p==2 and s=='i32,u32->f32');return k[a] or 0
+ elseif n=='PAD::GET_CONTROL_UNBOUND_NORMAL' then assert((p==2 or p==0) and s=='i32,u32->f32');if p==0 then return k['group0_'..a] or 0 end;return k[a] or 0
  elseif n=='CAMERA::_CAM_SET_GAMEPLAY_RELATIVE_HEADING_AND_PITCH' then error("gameplay camera write")
  elseif n=='CAMERA::IS_SCREEN_FADED_IN' then return not k.faded
  elseif n=='ENTITY::GET_ENTITY_FORWARD_VECTOR' then assert(p==weapon);return 0,1,0
@@ -141,10 +149,18 @@ local vise={gameui={phone={is_open=function() return k.phone end}},ui={on_hud=fu
  elseif n=='WEAPON::_RELOAD_PED_WEAPON_BY_GUID' then
   assert(s=='h,buf->b' and p==player and buffer.len(a)==16 and buffer.readi32(a,0)==72 and not k.loading and not k.TAB and not k.phone and not k.swap)
   fixture.refills+=1;return true
+ elseif n=='WEAPON::GET_CURRENT_PED_WEAPON' then
+  assert(p==player and s=='h,buf,i32,b->b' and b==0 and z==false)
+  if k.noSpec then return false end
+  buffer.writeu32(a,0,k.spec or fixture.spec or 0x362C337E);return true
  elseif n=='PED::_SHOOT_TRIGGER_AT_COORDS' then
   assert(p==player and s=='h,v3,i32,f32,i32,f32->' and out==1 and select(1,...)==-1 and select(2,...)==0 and select(3,...)==-1)
   assert(k.LMB or k.RT);assert(k.RMB or k.LT);assert(not k.scoped and not k.shot and not k.loading and not k.unarmed and not k.air)
   fixture.direct+=1;fixture.target={a,b,z}
+  if fixture.spend then
+   assert(fixture.rounds>0 and not k.TAB and not k.phone and not k.swap)
+   fixture.rounds-=1;table.insert(fixture.timeline,t)
+  end
  elseif n=='PAD::DISABLE_CONTROL_ACTION' and (a=='INPUT_LOOK_LR' or a=='INPUT_LOOK_UD') then assert(p==0 and b and not k.TAB and not k.LB and not k.phone);fixture.lookBlocks+=1
  elseif n=='PAD::DISABLE_CONTROL_ACTION' then assert(b==true and (string.find(a,'INPUT_MOVE') or a=='INPUT_SPRINT' or a=='INPUT_JUMP' or a=='INPUT_ATTACK'));blocked+=1
  elseif n=='PAD::IS_CONTROL_PRESSED' then return k[a] or false
@@ -337,6 +353,70 @@ local function mounted()
 end
 local function leave()
  go({NUMPAD5=true},1);go({},2);assert(not rider and not attached and not fixture.owned and not fixture.alt and not fixture.batch and not render and not locked)
+end
+-- 093: packets from the optional adapter via real script callback interface.
+do
+ local function packet(x,y,rx,ry) return {x=x,y=y,rx=rx or 0,ry=ry or 0,devices=3} end
+ for _,dt in ipairs({10,25,50}) do
+  mounted();fixture.dt=dt;go({axesPacket=packet(100,-60)},1);go({},60)
+  assert(ride.lookSource=='souris-DI' and math.abs(ride.viewYaw+.18)<.001 and math.abs(ride.viewPitch-PITCH-.108)<.001)
+  go({axesPacket=packet(0,0),RMB=true},6);local yaw=ride.sightYaw
+  go({RMB=true,axesPacket=packet(-80,15)},1);assert(math.abs(ride.sightYaw-yaw-.104)<.00001)
+  go({phone=true,axesPacket=packet(88,80)},5);go({TAB=true,axesPacket=packet(70,80)},2);go({},33)
+  assert(math.abs(ride.sightYaw-yaw-.104)<.00001)
+  go({axesPacket=packet(0/0,19)},1);go({axesPacket=packet(2049,10)},1);assert(math.abs(ride.sightYaw-yaw-.104)<.00001)
+  fixture.dt=nil;leave();print('PASS DirectInput mouse per packet without drift, opt out and invalid packets',dt)
+ end
+ for _,src in ipairs({'pad','keys','group0'}) do
+  mounted();go({Z=true},70);local start=ride.h
+  for _,side in ipairs({1,-1}) do
+   local k2={Z=true}
+   if src=='keys' then k2.NUMPAD7=side>0;k2.NUMPAD9=side<0;k2.ADD=side>0;k2.SUBTRACT=side<0
+   elseif src=='pad' then k2.axesPacket=packet(0,0,-1000*side,1000*side)
+   else k2.group0_INPUT_LOOK_LR=-side;k2.group0_INPUT_LOOK_UD=-side end
+   go(k2,26);assert(math.abs(ride.viewYaw-side*ARC)<.001 and math.abs(ride.viewPitch-side*VERTICAL)<.001 and ride.h==start)
+  end
+  assert(ride.actual>2.6);leave();print('PASS XInput stick, numpad or group zero at speed: both axes',src)
+ end
+ local function setup(key,n,dt)
+  mounted();fixture.dt=dt or 20;fixture.spec=key;fixture.spend=true;fixture.rounds=n;fixture.timeline={}
+  go({LT=true},20)
+ end
+ local function finish()
+  fixture.dt=nil;fixture.interval=nil;fixture.spec=nil;fixture.rounds=nil;fixture.spend=nil;fixture.timeline=nil;leave()
+ end
+ local fire={RMB=true,LMB=true};local padFire={LT=true,RT=true}
+ for _,key in ipairs({0x298D4E30,0x9B877501,0xD1882243,0x58A6DAA2,0x62315124}) do
+  setup(key,30);local a=fixture.direct;go(fire,55);local shots=fixture.direct-a
+  assert(shots>=5 and shots<=14 and fixture.rounds==30-shots)
+  go({RMB=true},15);assert(not ride.burst and fixture.direct==a+shots)
+  finish();print('PASS held automatic, consumed clips and immediate release',key,shots)
+ end
+ for _,key in ipairs({0x362C337E,0xB46F4EFE,0x2E40179C,0x77080F3E,0xDEADBEEF}) do
+  setup(key,30);local a=fixture.direct;go(padFire,35);assert(fixture.direct==a+1 and not ride.burst)
+  go({LT=true},3);go(padFire,12);assert(fixture.direct==a+2);finish();print('PASS no conversion of single, burst or unknown',key)
+ end
+ setup(0x298D4E30,30,10);fixture.interval=.15;go(padFire,105);assert(#fixture.timeline>=6 and #fixture.timeline<=7)
+ for i=2,#fixture.timeline do assert(fixture.timeline[i]-fixture.timeline[i-1]>=150) end
+ finish();print('PASS stick trigger respects tuning field, no double request')
+ setup(0x298D4E30,30);fixture.spend=false;local a=fixture.direct;go(fire,45);assert(fixture.direct==a+1 and not ride.burst and ride.suppress)
+ finish();print('PASS unconfirmed first request never repeated')
+ for _,bad in ipairs({'TAB','phone','swap','unarmed','air','spec','faded','noSpec','scoped','R','noGuid'}) do
+  setup(0x9B877501,30);go(fire,2);local a=fixture.direct
+  local f={RMB=true,LMB=true};f[bad]=if bad=='spec' then 0x362C337E else true
+  go(f,14);go(fire,19);assert(fixture.direct==a and not ride.burst,bad);finish();print('PASS automatic interrupted, no deferred shot',bad)
+ end
+ setup(0x298D4E30,30);go(fire,2);a=fixture.direct;go({RMB=true,LMB=true,shot=true},13)
+ assert(fixture.direct==a);go(fire,9);assert(fixture.direct>a);go({LMB=true},2);a=fixture.direct;go(fire,20);assert(fixture.direct==a)
+ finish();print('PASS no duplicate during native fire and no re-arm after aim release')
+ for _,release in ipairs({false,true}) do
+  setup(0x298D4E30,2);a=fixture.direct;local jobs=fixture.refills;go(fire,15)
+  assert(ride.magazine and fixture.direct==a+2 and fixture.rounds==0)
+  local during={LT=true,RT=not release,notReady=true};go(during,74)
+  assert(fixture.refills==jobs+1 and fixture.direct==a+2);fixture.rounds=30;go(during,26)
+  assert(not ride.magazine);if release then assert(fixture.direct==a+2) else assert(fixture.direct>=a+5) end
+  finish();print('PASS automatic reload, continue only if still held',release)
+ end
 end
 -- 092: the free camera must move before first aim, without a weapon.
 for _,device in ipairs({'pad','mouse','fallback'}) do
