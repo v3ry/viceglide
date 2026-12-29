@@ -371,6 +371,14 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
  return false end}}
 """
 tests="""
+do
+ local prev=vise.gameui.notice
+ vise.gameui.notice=function(kind,title,body) fixture.title=title;fixture.msg=body;fixture.kind=kind end
+ tell('Garage');assert(fixture.title=='ViceGlide' and fixture.msg=='Garage' and fixture.kind=='tip')
+ vise.gameui.notice=prev
+ assert(fleet[1].id=='mr01' and fleet[1].asset=='v3_mr01' and #fleet==12)
+ print('PASS 0912 ViceGlide notices, stable model IDs')
+end
 local function go(keys,n)
  k=keys;for i=1,n do
   local delta=fixture.dt or 50
@@ -1550,7 +1558,7 @@ print('PASS numpad, mount direction, steering, braking, obstacle, cleanup, timeo
 assert(fixture.lookBlocks==0 and fixture.bus==0 and not fixture.invalidRead,fixture.invalidRead or 'camera ownership')
 print('PASS whole suite without taking LOOK controls or opening the input bridge')
 """
-script=Path(__file__).resolve().with_name('scripts').joinpath('monoroue.luau').read_text(encoding='utf-8')
+script=Path(__file__).resolve().with_name('scripts').joinpath('viceglide.luau').read_text(encoding='utf-8')
 with NamedTemporaryFile(mode='w',encoding='utf-8',suffix='.luau',delete=False) as f:
     f.write(mock + script + tests)
 try: run([argv[1],f.name],check=True)

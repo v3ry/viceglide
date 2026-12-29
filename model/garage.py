@@ -1,4 +1,4 @@
-"""Original MR01 fleet — isolated Python with bpy 4.3 (not a live scene).
+"""Original ViceGlide fleet — isolated Python with bpy 4.3 (not a live scene).
 Usage: python garage.py fresh_output_directory [--render] [--new-only]. Metres, +Y forward.
 The pedal decks match MR01 079. Shells are stylised, not manufacturer CAD.
 """

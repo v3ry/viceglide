@@ -1,7 +1,7 @@
--- MR01 0.9.11 | VISE 1.2.0 | story mode only
+-- ViceGlide 0.9.12 — Electric Unicycle Mod | VISE 1.2.0 | story mode only
 -- ZQSD/WASD / LX,LY : conduite | Tab/L1/pave *, RMB/L2, LMB/R2, R/Cercle | Numpad 5 : monter / descendre | 8 : accelerer | 2 : freiner | 4 / 6 : tourner | 0 : vue | 1/3 : garage | decimal : limite ville
 local Body = require("body_prop")
-local function log(m) vise.log('MR01: '..m) end
+local function log(m) vise.log('ViceGlide: '..m) end
 local call=vise.native.call
 local key=vise.input.is_down
 -- 095: IDs are stable storage keys. Riding speed, never free spin. P6 is a
@@ -78,7 +78,7 @@ function prop:call(name,sig,...)
 end
 local function tell(m)
  log(m)
- if vise.gameui and vise.gameui.notice then pcall(vise.gameui.notice,'tip','MonoRoue',m,nil,3) end
+ if vise.gameui and vise.gameui.notice then pcall(vise.gameui.notice,'tip','ViceGlide',m,nil,3) end
 end
 local function floorAt(x,y,z)
  local out,norm=buffer.create(16),buffer.create(16)
@@ -367,7 +367,7 @@ local function frameRide(r,dt)
  if toggle and not r.toggle then
   if not r.camFail then r.closeView=not r.closeView end
   r.alt=nil;r.lost=0;r.camFail=nil
-  log(if r.closeView then 'vue MR01 proche' else 'vue MR01 large')
+  log(if r.closeView then 'vue ViceGlide proche' else 'vue ViceGlide large')
  end
  r.toggle=toggle
  if r.camFail then return end
@@ -2015,7 +2015,7 @@ local function tick()
  age+=dt
  if not loaded then
   if not call('STREAMING::HAS_MODEL_LOADED','u64->b',model) then
-   if age>10 then tell('MR01 : modele non charge');stop('streaming timeout');selected=1 end
+   if age>10 then tell('modele non charge');stop('streaming timeout');selected=1 end
    return
   end
   loaded=true;age=0;log('modele charge')
@@ -2033,7 +2033,7 @@ local function tick()
   local known=anim and anim.dict_exists(FIT)
   if known and not bypass and not quarantine then ride.dict=FIT end
   log('catalogue '..FIT..'='..tostring(known)..' choix='..ride.dict)
-  if not known and not bypass then tell('MR01 : rescan VFS pour 079, secours 071 actif') end
+  if not known and not bypass then tell('rescan VFS pour 079, secours 071 actif') end
   return
  end
  local r=ride;r.time+=dt
@@ -2077,7 +2077,7 @@ local function tick()
    call('PAD::ENABLE_CONTROL_ACTION','i32,u32->',0,RELOAD)
   end
   if r.carried and r.time-r.freed>.45 and not r.scope and r.action=='visee' and not r.aimNote then
-   log('visee MR01, camera 90 H x 30 V');r.aimNote=true
+   log('visee ViceGlide, camera 90 H x 30 V');r.aimNote=true
   end
  end
  if r.history then
@@ -2105,7 +2105,7 @@ local function tick()
  if not ok then
   if r.dict==FIT and not r.gun and not r.returning then quarantine=true;log('079 suspendu pour cette session') end
   stop('securite : '..tostring(msg))
-  tell(if r.gun then 'MR01 : appuis perdus en visee, descente' elseif r.returning then 'MR01 : retour arme impossible, descente' elseif r.dict==FIT then 'MR01 : pose refusee, prochaine montee en 071' else 'MR01 : animation invalide, descente');return
+  tell(if r.gun then 'appuis perdus en visee, descente' elseif r.returning then 'retour arme impossible, descente' elseif r.dict==FIT then 'pose refusee, prochaine montee en 071' else 'animation invalide, descente');return
  end
  if r.returning and r.checked then r.returning=false;log('armes : appuis recuperes') end
  if not r.clip or (r.clip=='support' and not r.checked and speed==0 and not r.gun) then
@@ -2178,4 +2178,4 @@ local function tick()
 end
 vise.on_tick(function() local ok,e=pcall(tick);if not ok then pcall(stop,tostring(e)) end end)
 vise.on_unload(stop)
-log('0.9.11 | Tab/LB/* armes | relax | approche | reception | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
+log('0.9.12 | One Wheel. No Rules. | Tab/LB/* armes | relax | approche | reception | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')

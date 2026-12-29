@@ -4,9 +4,9 @@ Usage: python tools/test_garage.py <luau> <path-to-SDK-body_prop.luau>
 from pathlib import Path
 import hashlib,sys,subprocess,tempfile
 repo=Path(__file__).resolve().parents[1]
-if not (repo/'scripts/monoroue.luau').is_file():repo=Path.cwd()
-path=repo/'scripts/monoroue.luau'
-if not path.is_file():path=repo/'monoroue.luau'
+if not (repo/'scripts/viceglide.luau').is_file():repo=Path.cwd()
+path=repo/'scripts/viceglide.luau'
+if not path.is_file():path=repo/'viceglide.luau'
 lib=Path(sys.argv[2]).read_text(encoding='utf8')
 assert hashlib.sha256(lib.encode()).hexdigest()=='9898f19c24f38551536dc85e1f38d90ad1da841aa39be5fc5bddf85a938b7de3'
 fixture={}

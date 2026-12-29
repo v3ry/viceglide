@@ -10,9 +10,9 @@ ap.add_argument('--mode',choices=('mixed','city','keyboard','legacy','sonde'),de
 ap.add_argument('--seed',type=int,default=96);ap.add_argument('--first',type=int,default=1);ap.add_argument('--last',type=int,default=12)
 a=ap.parse_args();assert 1<=a.first<=a.last<=12 and 35<=a.seconds<=7200
 repo=Path(__file__).resolve().parents[1]
-if not (repo/'scripts/monoroue.luau').is_file():repo=Path.cwd()
-path=repo/'scripts/monoroue.luau'
-if not path.is_file():path=repo/'monoroue.luau'
+if not (repo/'scripts/viceglide.luau').is_file():repo=Path.cwd()
+path=repo/'scripts/viceglide.luau'
+if not path.is_file():path=repo/'viceglide.luau'
 fixture={}
 exec((repo/'test.py').read_text(encoding='utf8').split('script=Path(')[0],fixture)
 mock=fixture['mock'].replace('log=print,',"log=function(msg)fixture.note=msg end,")

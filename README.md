@@ -1,4 +1,6 @@
-# MonoRoue Leonida · Garage 0.9.11
+# ViceGlide — Electric Unicycle Mod
+
+*One Wheel. No Rules.* · [v0.9.12](https://github.com/v3ry/viceglide/tree/v0.9.12) · [v3ry3D](https://www.v3ry3d.com/)
 
 Mod solo en Luau pour **VISE 1.2.0** et le mode histoire de GTA VI `1.0.2.1`. Douze roues pilotables sans remplacer les véhicules du jeu. Poses 079 : pied gauche sur la pédale, pied droit à terre au repos, impulsion pour démarrer.
 
@@ -14,7 +16,7 @@ Mod solo en Luau pour **VISE 1.2.0** et le mode histoire de GTA VI `1.0.2.1`. Do
 
 **Buttes et sauts.** Essaie la même butte avec le limiteur ville à 25 km/h, puis avec la XR30 débridée. À basse vitesse, la roue suit le relief. À partir d’environ 30 km/h, une montée soutenue suivie d’une rupture de pente peut te faire décoller. La vitesse et la pente déterminent l’élan vertical. Aucune touche de saut. En l’air, la direction est réduite et la descente demandée avec `5` attend la réception. Quand la pente indiquée par le jeu paraît excessive, quatre mesures autour de la roue vérifient si le terrain est continu. Une surface ambiguë orientée vers le haut est sondée une seconde fois sans avancer : un mur, une marche trop haute ou un deuxième obstacle ne deviennent pas des tremplins.
 
-**Roue des armes.** En roulant, maintenir **Tab** ou **LB/L1**, choisir avec la souris ou le stick droit, puis relâcher. Si le jeu ne reçoit pas le maintien, essayer **`*` du pavé numérique**. Pendant la sélection, la caméra du jeu reprend la main ; la caméra de la monoroue revient ensuite. Relâcher la détente avant de tirer à nouveau. Le script ne change pas l’inventaire et respecte les interdictions de sélection du jeu. Dans `vise.log`, `roue :` indique la commande, le relais éventuel et l’arme lue avant/après. Une commande reçue ne prouve pas l’affichage du menu.
+**Roue des armes.** En roulant, maintenir **Tab** ou **LB/L1**, choisir avec la souris ou le stick droit, puis relâcher. Si le jeu ne reçoit pas le maintien, essayer **`*` du pavé numérique**. Pendant la sélection, la caméra du jeu reprend la main ; la caméra de ViceGlide revient ensuite. Relâcher la détente avant de tirer à nouveau. Le script ne change pas l’inventaire et respecte les interdictions de sélection du jeu. Dans `vise.log`, `roue :` indique la commande, le relais éventuel et l’arme lue avant/après. Une commande reçue ne prouve pas l’affichage du menu.
 
 **Contacts.** Les piétons en ragdoll peuvent recevoir une poussée vers l’avant de la roue et vers le haut ; les véhicules une poussée plus horizontale. La roue perd davantage de vitesse contre une voiture. Le script limite son avance à la place réellement libérée par la cible, même si la sonde perd le contact au dernier instant. Pour une voiture immobile ou presque, il garde une marge de 84 cm devant la roue et n’applique qu’une petite impulsion horizontale au contact, sans réveil forcé ni écriture de vitesse. Sur une voiture en mouvement, il limite la correction longitudinale par rapport à la vitesse initiale et effectue au plus deux écritures par impulsion. Il ne supprime ni ne téléporte la cible. Un véhicule bloqué peut résister ; tourner pour le contourner. Un mur, une entité de mission, des obstacles simultanés ou un contact incertain restent prioritaires et peuvent imposer un arrêt.
 
@@ -70,22 +72,28 @@ Valeurs consultées le 29 décembre 2026. **Une vitesse annoncée n’est pas un
 | Tirer (maintenir sur une automatique) | Clic gauche | R2 / RT |
 | Recharger | R | Cercle / B |
 
-Activer Verr Num pour le pavé. Pour tester le tir continu, prendre par exemple un VF5 ou un Duke 556. Les armes longues gardent la posture à une main de la MR01. En cas de problème de posture, maintenir le frein au montage pour choisir la pose 071 de secours.
+Activer Verr Num pour le pavé. Pour tester le tir continu, prendre par exemple un VF5 ou un Duke 556. Les armes longues gardent la posture à une main de ViceGlide. En cas de problème de posture, maintenir le frein au montage pour choisir la pose 071 de secours.
 
 ## Caméra et armes
 
 **Migration depuis la 0.9.3 : fermer le jeu et déplacer `plugins/mr01-look.asi` hors du dossier du jeu.** Remplacer le script seul ne décharge pas un module déjà chargé. Avec la 0.9.3, DirectInput pouvait prendre les mouvements de la souris à la place du jeu, même après la descente.
 
-- **Caméra** : aucun module souris ni interception des commandes de regard. La MR01 utilise le pavé, les axes VISE et ceux du jeu. Si ces derniers restent nuls, elle lit les variations de la caméra de jeu seulement quand la vue MR01 est active. La souris sur la roue dépend donc des données fournies par le jeu. Le pavé reste indépendant de cette lecture.
+- **Caméra** : aucun module souris ni interception des commandes de regard. ViceGlide utilise le pavé, les axes VISE et ceux du jeu. Si ces derniers restent nuls, elle lit les variations de la caméra de jeu seulement quand la vue ViceGlide est active. La souris sur la roue dépend donc des données fournies par le jeu. Le pavé reste indépendant de cette lecture.
 - **Visée sans zoom** : en champ libre, le recul de la caméra en visée passe de 2,43 à 3,65 m. Le décalage d’épaule reste actif. La vue rapprochée du pavé `0` s’élargit au moment de viser, puis revient après relâchement. Le champ vertical s’adapte à la hauteur du pilote et au pneu. Un mur ou un obstacle très proche garde la priorité : la caméra ne traverse pas volontairement le décor. Contrôler la ligne `vue … recul=… FOV=…` du journal si le cadrage semble incorrect.
 - **Cadrage** : ±45° par rapport à la roue et ±15° par rapport à l’horizon, avec ou sans visée. Le pavé 7/9 et +/− permet aussi de vérifier la rotation si un périphérique ne répond pas. Le téléphone et la sélection d’armes gardent leurs commandes.
 - **Tir maintenu** : viser puis maintenir le tir. Sur les modèles automatiques reconnus, chaque nouvelle demande attend une baisse du chargeur, la fin du tir natif et la cadence de l’arme si elle est disponible. Les armes non reconnues, semi-automatiques et à rafale limitée conservent une demande par pression. Le jeu reste seul responsable des projectiles et des munitions. La pose 079 et le bras droit ne changent pas.
 - **Recharge** : en fin de chargeur, la rafale peut reprendre sur la même arme si les deux commandes sont restées enfoncées et si le remplissage est confirmé. Relâcher, changer d’arme ou ouvrir le téléphone interrompt le maintien. Pas de tir différé après relâchement.
-- **Contrôle en jeu** : vérifier la souris à pied, monter avec `5`, regarder dans les deux directions, redescendre et vérifier la souris à pied une seconde fois. Dans `vise.log`, rechercher `MR01: 0.9.11`, `camera mouvement`, `secteur : rendu` et `commande`. Pour les armes, comparer `arme : … mode=auto`, `maintien : demandes=… baisses=…` et les bilans du chargeur. Les tests hors jeu ne confirment ni les entrées physiques ni la cadence réelle.
+- **Contrôle en jeu** : vérifier la souris à pied, monter avec `5`, regarder dans les deux directions, redescendre et vérifier la souris à pied une seconde fois. Dans `vise.log`, rechercher `ViceGlide: 0.9.12`, `camera mouvement`, `secteur : rendu` et `commande`. Pour les armes, comparer `arme : … mode=auto`, `maintien : demandes=… baisses=…` et les bilans du chargeur. Les tests hors jeu ne confirment ni les entrées physiques ni la cadence réelle.
 
 ## Installation
 
-**Depuis 0.9.6 :** remplacer uniquement `scripts/monoroue.luau`, après être descendu de la roue. Ne pas reconstruire le garage.
+**Migration vers ViceGlide (0.9.6 à 0.9.11).** Descendre de la roue, puis fermer le jeu pour effectuer la migration manuelle. Les modèles et le catalogue ne changent pas.
+
+1. Sauvegarder l’ancien script et son fichier de préférences hors de `scripts/`. Déplacer `scripts/monoroue.luau` hors du dossier surveillé : les deux scripts ne doivent jamais être chargés ensemble.
+2. Si `scripts/.data/monoroue.json` existe, le renommer en `scripts/.data/viceglide.json` **sans écraser un fichier existant**. VISE utilise le nom du script pour retrouver les préférences, dont la dernière roue sélectionnée.
+3. Installer `scripts/viceglide.luau` et relancer le jeu. Chercher `ViceGlide: 0.9.12` dans `vise.log`. MR01 reste le nom du premier modèle du garage, pas celui du mod.
+
+**Installation neuve ou mise à niveau du catalogue :**
 
 **Jeu fermé pour les ressources.** Conserver une copie du script et du catalogue précédents hors du jeu. Pour passer de 0.9.5 à 0.9.6, conserver les huit ressources du garage précédent et ajouter les trois nouvelles avec le catalogue étendu : le script seul ne suffit pas. Ne remplacer ni le noyau, ni les plugins, ni les archives du jeu. En cas de migration depuis 0.9.3 retirer la passerelle souris mentionnée plus haut.
 
@@ -101,8 +109,8 @@ Activer Verr Num pour le pavé. Pour tester le tir continu, prendre par exemple 
    ```
 
    Le constructeur contrôle le catalogue initial (296 ou 304 entrées), ses pointeurs et les enregistrements existants. Il génère 11 modèles depuis 0.9.4 ou seulement 3 depuis 0.9.5 ; les deux chemins donnent le même catalogue de 307 entrées. Il vérifie les quatre niveaux de détail des modèles générés. Il n’écrit pas dans le jeu.
-5. Sous `mods/stream/addon/`, conserver la MR01 et les deux `.zcd` fournis, puis ajouter les nouveaux `v3_mr_*.zdr` depuis la sortie du garage. Placer le **nouveau** `am_electronics.ztyp` dans `mods/stream/`, puis le seul `scripts/monoroue.luau` dans `scripts/`. Ne pas placer les tests ni une copie de sauvegarde dans ce dossier.
-6. Lancer le jeu normalement. Vérifier la bannière `MR01: 0.9.11` dans `vise.log`. Vérifier en priorité `5 → 3 → 8 → 2`, l’alignement des pédales, la lecture du compteur et la mémoire du choix après une descente. En cas de chargement manquant, vérifier le catalogue et les noms des onze modèles ajoutés, pas `vise_core.dll`.
+5. Sous `mods/stream/addon/`, conserver la MR01 et les deux `.zcd` fournis, puis ajouter les nouveaux `v3_mr_*.zdr` depuis la sortie du garage. Placer le **nouveau** `am_electronics.ztyp` dans `mods/stream/`, puis le seul `scripts/viceglide.luau` dans `scripts/`. Ne pas placer les tests ni une copie de sauvegarde dans ce dossier.
+6. Lancer le jeu normalement. Vérifier la bannière `ViceGlide: 0.9.12` dans `vise.log`. Vérifier en priorité `5 → 3 → 8 → 2`, l’alignement des pédales, la lecture du compteur et la mémoire du choix après une descente. En cas de chargement manquant, vérifier le catalogue et les noms des onze modèles ajoutés, pas `vise_core.dll`.
 
 ## Développement
 
