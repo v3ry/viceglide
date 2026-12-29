@@ -1,6 +1,6 @@
 # ViceGlide — Electric Unicycle Mod
 
-*One Wheel. No Rules.* · [v0.9.15](https://github.com/v3ry/viceglide/tree/v0.9.15) · [v3ry3D](https://www.v3ry3d.com/)
+*One Wheel. No Rules.* · [v0.9.16](https://github.com/v3ry/viceglide/tree/v0.9.16) · [v3ry3D](https://www.v3ry3d.com/)
 
 Mod solo en Luau pour **VISE 1.2.0** et le mode histoire de GTA VI `1.0.2.1`. Douze roues pilotables sans remplacer les véhicules du jeu. Poses 079 : pied gauche sur la pédale, pied droit à terre au repos, impulsion pour démarrer.
 
@@ -17,6 +17,10 @@ Mod solo en Luau pour **VISE 1.2.0** et le mode histoire de GTA VI `1.0.2.1`. Do
 **Buttes et sauts.** Essaie la même butte avec le limiteur ville à 25 km/h, puis avec la XR30 débridée. À basse vitesse, la roue suit le relief. À partir d’environ 30 km/h, une montée soutenue suivie d’une rupture de pente peut te faire décoller. La vitesse et la pente déterminent l’élan vertical. Aucune touche de saut. En l’air, la direction est réduite et la descente demandée avec `5` attend la réception. Quand la pente indiquée par le jeu paraît excessive, quatre mesures autour de la roue vérifient si le terrain est continu. Une surface ambiguë orientée vers le haut est sondée une seconde fois sans avancer : un mur, une marche trop haute ou un deuxième obstacle ne deviennent pas des tremplins.
 
 **Roue des armes.** En roulant, maintenir **Tab** ou **LB/L1**, choisir avec la souris ou le stick droit, puis relâcher. Si le jeu ne reçoit pas le maintien, essayer **`*` du pavé numérique**. Pendant la sélection, la caméra du jeu reprend la main ; la caméra de ViceGlide revient ensuite. Relâcher la détente avant de tirer à nouveau. Le script ne change pas l’inventaire et respecte les interdictions de sélection du jeu. Dans `vise.log`, `roue :` indique la commande, le relais éventuel et l’arme lue avant/après. Une commande reçue ne prouve pas l’affichage du menu.
+
+**Portes battantes et objets.** Approcher de face à allure lente, puis garder légèrement les gaz. Au contact, ViceGlide demande au jeu de faire pivoter le battant dans le sens opposé au pilote, ou donne une impulsion horizontale limitée à un objet dynamique libre. Aucune touche supplémentaire. La roue attend que les sondes laissent passer. Si le passage reste bloqué, relâcher les gaz et changer d’angle. Les portes verrouillées, barrées ou coincées, le décor fixe, les objets gelés, liés ou de mission et les contacts ambigus restent bloquants. Pas de déverrouillage, de suppression ou de téléportation. Le test exige que le jeu renvoie une entité identifiable : certains éléments du décor ne renvoient qu’une surface.
+
+Dans `vise.log`, `contact porte : demande` / `contact mobile : d=` indiquent la tentative. Vérifier ensuite `ouverture … => …` ou `avance=…` pour savoir si l’objet a réellement bougé. `passage libre` indique deux contrôles dégagés, pas à lui seul un déplacement. Pour comparer, essayer un battant ouvrable à pied, un cône mobile, puis une porte fermée à clé et un mur.
 
 **Contacts.** Les piétons en ragdoll peuvent recevoir une poussée vers l’avant de la roue et vers le haut ; les véhicules une poussée plus horizontale. La roue perd davantage de vitesse contre une voiture. Le script limite son avance à la place réellement libérée par la cible, même si la sonde perd le contact au dernier instant. Pour une voiture immobile ou presque, il garde une marge de 84 cm devant la roue et n’applique qu’une petite impulsion horizontale au contact, sans réveil forcé ni écriture de vitesse. Sur une voiture en mouvement, il limite la correction longitudinale par rapport à la vitesse initiale et effectue au plus deux écritures par impulsion. Il ne supprime ni ne téléporte la cible. Un véhicule bloqué peut résister ; tourner pour le contourner. Un mur, une entité de mission, des obstacles simultanés ou un contact incertain restent prioritaires et peuvent imposer un arrêt.
 
@@ -82,6 +86,8 @@ Un échec dès la première validation peut toujours déclencher le secours 071.
 
 **Essai en jeu :** sur la P6, rouler, freiner à fond, viser et relâcher, puis descendre et remonter deux fois. Vérifier `choix=v3_mr01_rider079` et `079 appuis et poignets confirmes` sur chaque montée, ainsi que l’inclinaison en repartant.
 
+Si un seul poignet remonte brièvement après le retour à l’arrêt alors que les appuis sont encore bons, la roue attend au neutre. Il faut deux lectures valides avant de repartir. Si le geste persiste, la descente de sécurité conserve la pose 079 pour la prochaine tentative. Pas de tolérance supplémentaire en mouvement. Repères : `079 geste au repos` et `079 geste termine`.
+
 ## Équilibre du pilote
 
 Le buste suit la prise de vitesse (jusqu’à 13° vers l’avant), puis se redresse à vitesse stabilisée, même si `Z` reste enfoncé. Le freinage commande jusqu’à 11,5° vers l’arrière. En virage, l’inclinaison vers l’intérieur dépend de la vitesse et de la direction, jusqu’à 7,5°. Les mouvements sont amortis. Ce sont les angles demandés au squelette, pas des mesures en jeu.
@@ -92,15 +98,17 @@ Le buste suit la prise de vitesse (jusqu’à 13° vers l’avant), puis se redr
 
 ## Caméra et armes
 
+**Placement.** Hors visée, le coude droit reste fléchi et le poignet se stabilise devant la hanche lorsque le jeu expose l’arme équipée. La main libre continue de bouger. Des sondes supplémentaires empêchent l’arme de masquer un obstacle. En visée, le bras se relève vers l’axe de tir et le poignet compense le changement d’angle. Le repère `ref=canon` utilise deux points de l’arme ; à défaut, le script ne retient un axe local `Y` ou `X` que s’il est déjà proche de la ligne de visée. `ref=inconnu` garde la pose sans déduire une rotation de 90° d’un axe incertain. Vérifier de profil, à l’arrêt, en accélération et après relâchement. Le mod ne déplace pas l’objet arme indépendamment de la main.
+
 **Migration depuis la 0.9.3 : fermer le jeu et déplacer `plugins/mr01-look.asi` hors du dossier du jeu.** Remplacer le script seul ne décharge pas un module déjà chargé. Avec la 0.9.3, DirectInput pouvait prendre les mouvements de la souris à la place du jeu, même après la descente.
 
 - **Caméra** : aucun module souris ni interception des commandes de regard. ViceGlide utilise le pavé, les axes VISE et ceux du jeu. Si ces derniers restent nuls, elle lit les variations de la caméra de jeu seulement quand la vue ViceGlide est active. La souris sur la roue dépend donc des données fournies par le jeu. Le pavé reste indépendant de cette lecture.
 - **Visée sans zoom** : en champ libre, le recul de la caméra en visée passe de 2,43 à 3,65 m. Le décalage d’épaule reste actif. La vue rapprochée du pavé `0` s’élargit au moment de viser, puis revient après relâchement. Le champ vertical s’adapte à la hauteur du pilote et au pneu. Un mur ou un obstacle très proche garde la priorité : la caméra ne traverse pas volontairement le décor. Contrôler la ligne `vue … recul=… FOV=…` du journal si le cadrage semble incorrect.
 - **Cadrage** : ±45° par rapport à la roue et ±15° par rapport à l’horizon, avec ou sans visée. Le pavé 7/9 et +/− permet aussi de vérifier la rotation si un périphérique ne répond pas. Le téléphone et la sélection d’armes gardent leurs commandes.
 - **Arme secondaire** : si la première arme est vide, choisir la seconde avec `Tab` ou `LB`, relâcher le tir, viser puis cliquer ou presser `RT`. Même après une remontée, si le jeu signale encore « pas prête », le mod compare le modèle, l’identifiant d’inventaire et le chargeur de l’arme en main pendant la visée puis au clic. Une arme vide ou non identifiée ne permet pas cette reprise. Aucun échange forcé, aucune munition ajoutée. `reprise : selection` indique une demande ; vérifier ensuite `detente bilan` avec `tir=true` et `baisse=true` dans `vise.log`.
-- **Tir maintenu** : viser puis maintenir le tir. Sur les modèles automatiques reconnus, chaque nouvelle demande attend une baisse du chargeur, la fin du tir natif et la cadence de l’arme si elle est disponible. Les armes non reconnues, semi-automatiques et à rafale limitée conservent une demande par pression. Le jeu reste seul responsable des projectiles et des munitions. La pose 079 et le bras droit ne changent pas.
+- **Tir maintenu** : viser puis maintenir le tir. Sur les modèles automatiques reconnus, chaque nouvelle demande attend une baisse du chargeur, la fin du tir natif et la cadence de l’arme si elle est disponible. Les armes non reconnues, semi-automatiques et à rafale limitée conservent une demande par pression. Le jeu reste seul responsable des projectiles et des munitions. Le maintien ne relance pas la pose 079.
 - **Recharge** : en fin de chargeur, la rafale peut reprendre sur la même arme si les deux commandes sont restées enfoncées et si le remplissage est confirmé. Relâcher, changer d’arme ou ouvrir le téléphone interrompt le maintien. Pas de tir différé après relâchement.
-- **Contrôle en jeu** : vérifier la souris à pied, monter avec `5`, regarder dans les deux directions, redescendre et vérifier la souris à pied une seconde fois. Dans `vise.log`, rechercher `ViceGlide: 0.9.15`, `camera mouvement`, `secteur : rendu` et `commande`. Pour les armes, comparer `arme : … mode=auto`, `maintien : demandes=… baisses=…` et les bilans du chargeur. Les tests hors jeu ne confirment ni les entrées physiques ni la cadence réelle.
+- **Contrôle en jeu** : vérifier la souris à pied, monter avec `5`, regarder dans les deux directions, redescendre et vérifier la souris à pied une seconde fois. Dans `vise.log`, rechercher `ViceGlide: 0.9.16`, `camera mouvement`, `secteur : rendu` et `commande`. Pour les armes, comparer `arme : … mode=auto`, `maintien : demandes=… baisses=…` et les bilans du chargeur. Les tests hors jeu ne confirment ni les entrées physiques ni la cadence réelle.
 
 ## Installation
 
@@ -108,7 +116,7 @@ Le buste suit la prise de vitesse (jusqu’à 13° vers l’avant), puis se redr
 
 1. Sauvegarder l’ancien script et son fichier de préférences hors de `scripts/`. Déplacer `scripts/monoroue.luau` hors du dossier surveillé : les deux scripts ne doivent jamais être chargés ensemble.
 2. Si `scripts/.data/monoroue.json` existe, le renommer en `scripts/.data/viceglide.json` **sans écraser un fichier existant**. VISE utilise le nom du script pour retrouver les préférences, dont la dernière roue sélectionnée.
-3. Installer `scripts/viceglide.luau` et relancer le jeu. Chercher `ViceGlide: 0.9.15` dans `vise.log`. MR01 reste le nom du premier modèle du garage, pas celui du mod.
+3. Installer `scripts/viceglide.luau` et relancer le jeu. Chercher `ViceGlide: 0.9.16` dans `vise.log`. MR01 reste le nom du premier modèle du garage, pas celui du mod.
 
 **Installation neuve ou mise à niveau du catalogue :**
 
@@ -127,12 +135,12 @@ Le buste suit la prise de vitesse (jusqu’à 13° vers l’avant), puis se redr
 
    Le constructeur contrôle le catalogue initial (296 ou 304 entrées), ses pointeurs et les enregistrements existants. Il génère 11 modèles depuis 0.9.4 ou seulement 3 depuis 0.9.5 ; les deux chemins donnent le même catalogue de 307 entrées. Il vérifie les quatre niveaux de détail des modèles générés. Il n’écrit pas dans le jeu.
 5. Sous `mods/stream/addon/`, conserver la MR01 et les deux `.zcd` fournis, puis ajouter les nouveaux `v3_mr_*.zdr` depuis la sortie du garage. Placer le **nouveau** `am_electronics.ztyp` dans `mods/stream/`, puis le seul `scripts/viceglide.luau` dans `scripts/`. Ne pas placer les tests ni une copie de sauvegarde dans ce dossier.
-6. Lancer le jeu normalement. Vérifier la bannière `ViceGlide: 0.9.15` dans `vise.log`. Vérifier en priorité `5 → 3 → 8 → 2`, l’alignement des pédales, la lecture du compteur et la mémoire du choix après une descente. En cas de chargement manquant, vérifier le catalogue et les noms des onze modèles ajoutés, pas `vise_core.dll`.
+6. Lancer le jeu normalement. Vérifier la bannière `ViceGlide: 0.9.16` dans `vise.log`. Vérifier en priorité `5 → 3 → 8 → 2`, l’alignement des pédales, la lecture du compteur et la mémoire du choix après une descente. En cas de chargement manquant, vérifier le catalogue et les noms des onze modèles ajoutés, pas `vise_core.dll`.
 
 ## Développement
 
 - `python test.py <chemin-vers-luau>` : simulations du script avec les natives remplacées par des doublures. Un test de demande ne prouve pas l’effet dans le moteur.
-- Dans `arm/`, `python balance.py <chemin-vers-luau>` : applique les rotations du vrai script aux deux segments des bras 079 avec NumPy et SciPy. Vérifie le sens des inclinaisons et les limites des poignets sur un modèle simplifié, hors jeu.
+- Dans `arm/`, `python balance.py <chemin-vers-luau>` : applique les rotations du vrai script aux deux segments des bras 079 avec NumPy et SciPy. Vérifie le sens des inclinaisons et les limites des poignets sur 4 320 postures simulées, avec et sans arme.
 - `python rider079/verify.py <sources-VISE-0.8.0>` : vérifie les pistes et les binaires des 12 clips. Utiliser NumPy et SciPy 1.14.1. Dans `arm/`, `python arm.py` vérifie les angles et affiche les constantes du bras droit.
 - `model/` : OBJ, matériaux et générateur Blender 4.3. N’exécuter `build.py` que dans une instance Blender vierge, dans une copie de travail : il réinitialise la scène et écrit ses exports à côté du script.
 

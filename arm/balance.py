@@ -32,11 +32,14 @@ local function emit(phase,drive,turn,atRest)
  end
  print('FK '..table.concat(out,' '))
 end
+for mode=1,2 do
+scene.armed=mode==2;b.gearAt=nil
 for n=1,48 do
  for j=-2,2 do for k=-2,2 do emit(n*.31,j*.5,k*.5) end end
 end
 -- Sample consecutive time points over the long and short gesture periods.
 for j=1,480 do emit(j*.125,0,0,false);emit(j*.125,0,0,true) end
+end
 leave()
 """
 with tempfile.TemporaryDirectory() as d:
@@ -44,7 +47,8 @@ with tempfile.TemporaryDirectory() as d:
     path.write_text(mock+(repo/'scripts/viceglide.luau').read_text(encoding='utf-8')+runner,encoding='utf-8')
     out=subprocess.check_output([sys.argv[1],str(path)],text=True)
 values=np.array([[float(x) for x in line.split()[1:]] for line in out.splitlines() if line.startswith('FK ')])
-assert values.shape==(2160,35) and np.isfinite(values).all()
+assert values.shape==(4320,35) and np.isfinite(values).all()
+armed=np.arange(len(values))>=2160
 # Convert the two different mock bone frames back to wheel axes.
 speed,drive,curve=values[:,:3].T
 low=R.from_quat(values[:,[5,3,4,6]])
@@ -72,7 +76,11 @@ for j,side in enumerate((-1,1)):
     hand=values[:,27+j*4:31+j*4]
     assert np.max(np.degrees(R.from_quat(hand).magnitude()))<12
     for parked in (True,False):
-        mask=(drive==0)&(curve==0)&((speed==0)==parked)
+        mask=(drive==0)&(curve==0)&((speed==0)==parked)&~armed
+        if j==1:
+            carry=wrist[armed&(drive==0)&(curve==0)&((speed==0)==parked)]
+            print("Armed right wrist range",carry.min(0).round(3),carry.max(0).round(3))
+            assert np.min(carry[:,1])>.015 and np.max(carry[:,1])<.20
         arc=np.ptp(wrist[mask],axis=0)
         roll=np.ptp(np.degrees(R.from_quat(hand[mask]).as_rotvec()[:,0]))
         print('Idle' if parked else 'Cruise',side,'travel xyz (m)',arc.round(3),'wrist roll (deg)',round(roll,2))

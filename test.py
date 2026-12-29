@@ -16,6 +16,10 @@ local function mockBone(i)
  if fixture.batch and (i==7 or i==8) and not fixture.bad then return if i==7 then -.046 else .046,.37,fixture.z+.48 end
  if i==7 or i==8 then
   local sign=if i==7 then -1 else 1
+  if fixture.gesture and i==7 then
+   if fixture.gesture==1 then return -.226,.362,fixture.z+.410 end
+   return -.301,.342,fixture.z+.524
+  end
   if fixture.bad=='aim' then return if i==7 then .051 else .324,.21,fixture.z+.07 end
   if fixture.bad=='T' then return .578*sign+fixture.ox,.132,fixture.z+.108 end
   if fixture.bad=='twist' then return .173*sign,0,if sign>0 then 1.77 else .671 end
@@ -87,7 +91,7 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
   assert(type(text)=='string' and x1>0 and y1>0 and r<=1 and g<=1 and b<=1 and a<=1 and wt<=2 and align<=2 and size>0)
   if fixture.capture then table.insert(fixture.capture,{'text',x1,y1,text,size,r,g,b,a,wt,align}) end
   return true
- end,draw_line=function(s,t) fixture.dot={s,t} end},joaat=function(n) return table.find(ids,n) or n end,anim={
+ end,draw_line=function(s,t) fixture.dot={s,t} end},joaat=function(n) return if n=='gun_muzzle' then 9901 elseif n=='gun_barrel' then 9902 else table.find(ids,n) or n end,anim={
  pose={is_available=function() return not fixture.noAPI end,
  set_many=function(p,rows,o)
   if o.additive then
@@ -98,7 +102,7 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
    local n=0
    for _,v in pairs(rows) do
     n+=1;local u=v.rot
-    assert(not v.pos and not v.scale and math.abs(u.x^2+u.y^2+u.z^2+u.w^2-1)<.00001 and u.w>.98)
+    assert(not v.pos and not v.scale and math.abs(u.x^2+u.y^2+u.z^2+u.w^2-1)<.00001 and u.w>(if (scene.armed or fixture.stowing) and v==rows.skel_r_forearm then .95 else .98))
    end
    assert(rows.skel_l_hand and rows.skel_r_hand and n==(if fixture.brokenAxis then 6 else 8))
    if fixture.balanceRefuse then return false,'refused' end
@@ -134,6 +138,52 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
  is_playing=function(p,d,n,flag) assert(flag==3 and p==player);return fixture.clip==n and not fixture.ignored end,
  stop=function(p,d,n,blend) assert(p==player and d==fixture.dict and n~=nil and fixture.owned);fixture.stops+=1;if n==fixture.clip then fixture.clip=nil end;return true end,
  release_dict=function(d) if d~=fixture.dict then assert(fixture.alt);fixture.alt=false;return true end;assert(fixture.owned and d==fixture.dict);fixture.owned=false;return true end},mm3_64=function(s) return s end,on_tick=function(f) tick=f end,on_unload=function(f) unload=f end,log=print,input={pad_type=function() return 'dualsense' end,pad_backend=function() return 'hid' end,pad_is_down=function(b) return k[b] end,pad_axis=function(b) return k[b] or 0 end,is_down=function(b) return k[b] end},native={call=function(n,s,p,a,b,z,out,...)
+ if scene.prop and p==crate then
+  local v=scene.prop
+  if n=='ENTITY::IS_ENTITY_AN_OBJECT' then return not v.unknown end
+  if n=='ENTITY::IS_ENTITY_ATTACHED' then return v.attached or false end
+  if n=='ENTITY::DOES_ENTITY_HAVE_PHYSICS' then return not v.ghost end
+  if n=='ENTITY::IS_ENTITY_STATIC' then return v.static or false end
+  if n=='ENTITY::_IS_ENTITY_FROZEN' then return v.frozen or false end
+  if n=='ENTITY::GET_ENTITY_COORDS' then return scene.target.x+(if v.stale then 5 else 0),scene.target.y,.57 end
+  if n=='ENTITY::GET_ENTITY_VELOCITY' then return 0,if v.fast then 7 else 0,0 end
+  if n=='OBJECT::_IS_PROP_A_DOOR' then assert(s=='h->b');return v.door end
+  if n=='OBJECT::_GET_DOOR_FROM_ENTITY' then
+   v.resolved+=1;assert(v.door and not v.attached and not v.ghost and not protected and s=='h->u64')
+   return if v.badId then '0x0000000000000000' else '0xabc00000fed01234'
+  end
+  if n=='OBJECT::_IS_DYNAMIC_OBJECT' then assert(not v.door);return not v.solid end
+  if n=='ENTITY::APPLY_FORCE_TO_ENTITY' then
+   local ox,oy,oz,bone,localDir,scale,byMass,audio,timeScale=...
+   v.pulses+=1;v.gap=scene.target.y-y;v.impulse=z
+   assert(not v.door and not protected and s=='h,i32,v3,v3,i32,b,b,b,b,b->' and a==1 and math.abs(b)<.001 and z>0 and z<=3.2 and out==0)
+   assert(ox==0 and oy==0 and oz==0 and bone==0 and not localDir and scale and byMass and not audio and timeScale)
+   if v.reject then error('refused') end;return
+  end
+  if string.find(n,'::SET_') or string.find(n,'::DELETE') or string.find(n,'ACTIVATE_PHYSICS') then v.forbidden=true;error(n) end
+ end
+ if scene.prop and p=='0xabc00000fed01234' then
+  local v=scene.prop;assert(v.door and v.resolved==1)
+  if n=='OBJECT::_HAS_DOOR_BEEN_REGISTERED' then return not v.unregistered end
+  if n=='OBJECT::_IS_LOCKED_DOOR' then return v.lock or false end
+  if n=='OBJECT::_IS_BARRED_DOOR' then return v.bar or false end
+  if n=='OBJECT::_IS_STUCK_DOOR' then return v.stuck or false end
+  if n=='OBJECT::DOOR_SYSTEM_GET_IS_PHYSICS_LOADED' then return not v.unloaded end
+  if n=='OBJECT::_GET_DOOR_OPEN_RATIO' then return if v.limit then -.99 else v.ratio or 0 end
+  if n=='OBJECT::_START_DOOR_SWING_AWAY_FROM_PLAYER' then
+   v.swings+=1;v.gap=scene.target.y-y
+   assert(s=='u64,f32,b->' and a>=.58 and a<=.96 and b==false and not v.lock and not v.bar)
+   if v.reject then error('refused') end;return
+  end
+  v.forbidden=true;error(n)
+ end
+ if p==weapon and not scene.axes and n=='ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME' then return -1 end
+ if p==weapon and scene.axes then
+  if n=='ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME' then return if scene.axes=='bones' then a else -1 end
+  if n=='ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE' then return 0,if a==9901 then .21 else 0,.3 end
+  if n=='ENTITY::GET_ENTITY_FORWARD_VECTOR' then return 1,0,0 end
+  if n=='ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS' then return 10,20+(if scene.axes=='other' then 0 else a),30 end
+ end
  if p==passer or p==car then
   if (string.find(n,'::SET_') and n~='ENTITY::SET_ENTITY_VELOCITY') or string.find(n,'::DELETE') or string.find(n,'::CLEAR_') then scene.writes+=1 end
  end
@@ -215,7 +265,7 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
  elseif n=='PAD::GET_CONTROL_UNBOUND_NORMAL' then assert((p==2 or p==0) and s=='i32,u32->f32');if p==0 then return k['group0_'..a] or 0 end;return k[a] or 0
  elseif n=='CAMERA::_CAM_SET_GAMEPLAY_RELATIVE_HEADING_AND_PITCH' then error("gameplay camera write")
  elseif n=='CAMERA::IS_SCREEN_FADED_IN' then return not k.faded
- elseif n=='ENTITY::GET_ENTITY_FORWARD_VECTOR' then assert(p==weapon);return 0,1,0
+ elseif n=='ENTITY::GET_ENTITY_FORWARD_VECTOR' then assert(p==weapon);return -math.sin(h),math.cos(h),0
  elseif n=='WEAPON::_GET_CURRENT_PED_WEAPON_GUID' then assert(p==player and buffer.len(a)==16);buffer.writei32(a,0,if k.nullUid then 0 elseif k.swap then 71 else 72);if k.changedTail then buffer.writei32(a,12,53) end;return not k.noGuid
  elseif n=='WEAPON::GET_AMMO_IN_CLIP_BY_INVENTORY_UID' then assert(p==player and buffer.readi32(b,0)==(if k.nullUid then 0 elseif k.swap then 71 else 72));buffer.writei32(a,0,(k.swap and fixture.secondary) or fixture.rounds or (k.empty and 0 or 6))
  elseif n=='WEAPON::SET_CURRENT_PED_WEAPON_BY_GUID' then
@@ -679,6 +729,90 @@ do
  selected=1
 end
 
+-- 0916: reproduce measured high left hand, guard the base and test contacts.
+do
+ local orig,prevHeading=selected,h;selected=12;h=0
+ local function wave()
+  mounted();go({RMB=true},9);go({},36);assert(ride.checked and fixture.bal)
+  fixture.gesture=1;ride.wristAt=0;ride.sample=0;go({},1)
+  assert(ride.handPause and not ride.checked and not fixture.bal and ride.balance)
+  fixture.gesture=2;go({Z=true},8);assert(ride and not ride.checked and speed==0 and ride.travel==0)
+ end
+ wave();fixture.gesture=nil;go({},4);assert(not ride.checked);go({},8)
+ assert(ride.checked and ride.validated and fixture.bal and not ride.handPause and not quarantine)
+ go({Z=true},42);assert(speed>0 and ride.clip=='glide');leave();print('PASS 0916 one raised hand at rest recovers on two neutral samples')
+ wave();go({Z=true},35);assert(not ride and not quarantine and not attached);fixture.gesture=nil
+ mounted();assert(ride.dict==FIT);leave();print('PASS 0916 persistent gesture dismounts without poisoning remount')
+ wave();fixture.gesture=nil;fixture.bad='cross';go({},8);assert(not ride and quarantine);quarantine=false;fixture.bad=nil
+ print('PASS 0916 crossed hands are not a gesture')
+ mounted();go({Z=true},60);fixture.gesture=1;ride.sample=0;ride.wristAt=0;go({Z=true},12)
+ assert(not ride and quarantine);fixture.gesture=nil;quarantine=false;print('PASS 0916 no parked retry at speed')
+ for _,axis in ipairs({'bones','X','other'}) do
+  mounted();scene.armed=true;scene.axes=axis;go({},27)
+  assert(ride.balance.carry>.97 and fixture.bal.skel_r_forearm.rot.z>.23 and math.abs(fixture.bal.skel_l_forearm.rot.z)<.18)
+  camTest.pitch=0;camTest.yaw=h;go({RMB=true},16);assert(not fixture.bal and fixture.batch and ride.aimPoint)
+  if axis=='other' then assert(not ride.wristFix and ride.barrel=='inconnu')
+  else assert(ride.wristFix and ride.barrel==(if axis=='bones' then 'canon' else 'X') and ride.axisGap<16) end
+  go({},32);assert(fixture.bal and ride.balance.carry>.9 and not fixture.batch)
+  scene.armed=nil;scene.axes=nil;fixture.stowing=true;go({},25);assert(ride.balance.carry<.01);fixture.stowing=nil;leave()
+  print('PASS 0916 low carry, aim feedback and release',axis)
+ end
+ mounted();scene.armed=true;go({},17);go({Z=true},48)
+ assert(ride and ride.clip=='glide' and speed>0 and fixture.bal and fixture.bal.skel_r_forearm.rot.z>.15)
+ assert(ride.weaponProbe and not ride.safety and not ride.gun)
+ go({Z=true,RMB=true},15);assert(not fixture.bal and fixture.batch and ride.aimPoint)
+ scene.armed=nil;leave();print('PASS 0916 right elbow stays bent under throttle and yields to aim')
+ mounted();scene.armed=true;go({Z=true},27);scene.crate=true;go({Z=true},4)
+ assert(ride and not ride.gun and ride.weaponProbe and ride.safety and speed==0);scene.crate=nil;scene.armed=nil;leave()
+ print('PASS 0916 low carried gun cannot mask a crate')
+ local function set(door,gap)
+  mounted();scene.prop={door=door,resolved=0,swings=0,pulses=0};scene.target={q=crate,x=x,y=y+gap};scene.both=true
+  return scene.prop
+ end
+ local function clean()
+  assert(not scene.prop.forbidden);scene.prop=nil;scene.target=nil;scene.both=nil;scene.hitX=nil;scene.hitZ=nil;scene.hidden=nil;scene.otherCar=nil
+  scene.noEcho=nil;scene.bounded=nil;protected=false;fixture.dt=nil;wall=false;leave()
+ end
+ for _,door in ipairs({true,false}) do
+  for _,dt in ipairs({16,33,67}) do
+   local v=set(door,.63);fixture.dt=dt;local start=y;go({Z=true},6)
+   assert(ride and v.swings==(if door then 1 else 0) and v.pulses==(if door then 0 else 1) and not ride.safety and y==start)
+   assert(v.gap<=.69 and v.gap>.5);scene.noEcho=true;go({Z=true},1);assert(y==start)
+   go({Z=true},8);assert(y>start and not ride.safety and not ride.touchProp);clean()
+   print('PASS 0916 single near request and two clear sweeps',door,dt)
+  end
+  local v=set(door,.61);local start=y;go({Z=true},5)
+  assert(v.swings+v.pulses==1 and y==start and ride.touchProp)
+  local saved=vise.log;local measured=false
+  vise.log=function(m)
+   saved(m)
+   if string.find(m,if door then 'ouverture 0.000 => 0.750' else 'avance=0.470 m',1,true) then measured=true end
+  end
+  if door then v.ratio=.75 else scene.target.y+=.47 end
+  scene.noEcho=true;go({Z=true},6);vise.log=saved
+  assert(measured and y>start and not ride.safety and v.resolved==(if door then 1 else 0));clean()
+  print('PASS 0916 readback on clear, no second resolver',door)
+  v=set(door,.64);start=y;go({Z=true},40)
+  assert(ride.safety and v.swings+v.pulses==1 and y==start and speed==0);scene.noEcho=true;go({Z=true},11);assert(y==start);clean()
+  print('PASS 0916 ignored request is never clearance',door)
+  v=set(door,.64);start=y;go({Z=true},1);go({},8)
+  assert(not v.forbidden and v.swings==0 and v.pulses==0 and v.resolved==0 and y==start);clean()
+  print('PASS 0916 no request when throttle released before hit',door)
+  v=set(door,.60);v.reject=true;start=y;go({Z=true},15);assert(y==start and ride.safety and v.swings+v.pulses==1);clean()
+  print('PASS 0916 rejected native stops',door)
+  v=set(door,.94);start=y;go({Z=true},2);assert(v.resolved==0 and v.pulses==0);go({Z=true},25)
+  assert(v.swings+v.pulses==1 and v.gap<=.69 and y>start and y<=start+.421);clean();print('PASS 0916 approach until actual contact',door)
+ end
+ for _,bad in ipairs({'unknown','attached','ghost','mission','hidden','stale','side','high','mixed','static','frozen','solid','fast','lock','bar','stuck','limit','unloaded','badId','unregistered'}) do
+  local door=table.find({'lock','bar','stuck','limit','unloaded','badId','unregistered'},bad)~=nil
+  local v=set(door,.62);local start=y;v[bad]=true
+  if bad=='mission' then protected=true elseif bad=='hidden' then scene.hidden=true elseif bad=='high' then scene.hitZ=2
+  elseif bad=='side' then scene.hitX=x+.65 elseif bad=='mixed' then scene.both=false;scene.otherCar=true end
+  go({Z=true},14);assert(ride and ride.safety and v.swings==0 and v.pulses==0 and y==start and (door or v.resolved==0),bad)
+  clean();print('PASS 0916 protected or invalid contact',bad)
+ end
+ selected=orig;h=prevHeading
+end
 -- 0915: two inventory items, first one empty. Receiving the request in the
 -- mock does not imply a native shooting event. Check both outcomes separately.
 do

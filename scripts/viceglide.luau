@@ -1,4 +1,4 @@
--- ViceGlide 0.9.15 — Electric Unicycle Mod | VISE 1.2.0 | story mode only
+-- ViceGlide 0.9.16 — Electric Unicycle Mod | VISE 1.2.0 | story mode only
 -- ZQSD/WASD / LX,LY : conduite | Tab/L1/pave *, RMB/L2, LMB/R2, R/Cercle | Numpad 5 : monter / descendre | 8 : accelerer | 2 : freiner | 4 / 6 : tourner | 0 : vue | 1/3 : garage | decimal : limite ville
 local Body = require("body_prop")
 local function log(m) vise.log('ViceGlide: '..m) end
@@ -513,8 +513,108 @@ end
 local function laneWidth(kind)
  return if kind=='pieton' then .76 else .89
 end
+-- Only a positive object hit can become a candidate. The long-range test
+-- remains read-only. Never resolve a door ID on an arbitrary entity: even
+-- the resolver can register a door and is not safe on non-door objects.
+local function furniture(r,p,q)
+ if not call('ENTITY::IS_ENTITY_AN_OBJECT','h->b',q) or q==r.obj or q==p or q==r.gear or q==r.extraProbe
+   or call('ENTITY::IS_ENTITY_A_MISSION_ENTITY','h->b',q) or call('ENTITY::IS_ENTITY_ATTACHED','h->b',q)
+   or not call('ENTITY::IS_ENTITY_VISIBLE','h->b',q) or call('ENTITY::GET_ENTITY_ALPHA','h->i32',q)==0
+   or not call('ENTITY::DOES_ENTITY_HAVE_PHYSICS','h->b',q) then return nil end
+ local door=call('OBJECT::_IS_PROP_A_DOOR','h->b',q)
+ if door==true then return 'porte' end
+ if door==false and call('OBJECT::_IS_DYNAMIC_OBJECT','h->b',q)==true
+   and call('ENTITY::IS_ENTITY_STATIC','h->b',q)==false and call('ENTITY::_IS_ENTITY_FROZEN','h->b',q)==false then return 'mobile' end
+ return nil
+end
+local function propHit(r,p,b,q,probe)
+ if r.flight or b.air or b.exclude==q or q==probe.held or b.flank or b.mobile or (b.prop and b.prop.q~=q) then return false end
+ local x,y,z=buffer.readf32(probe.pos,0),buffer.readf32(probe.pos,4),buffer.readf32(probe.pos,8)
+ local fx,fy=-math.sin(b.h),math.cos(b.h)
+ local along=(x-b.x)*fx+(y-b.y)*fy;local side=(x-b.x)*fy-(y-b.y)*fx
+ local height=z-b.z-along*b.slope
+ if not (along>.06 and along<=math.max(b.reach,1.08)+.34 and math.abs(side)<.36 and height>.08 and height<1.6) then return false end
+ if not b.prop or along<b.prop.along then
+  b.prop={q=q,along=along,x=x,y=y}
+ end
+ return true
+end
+-- Read back once, not every frame. A cleared capsule is not evidence that
+-- the prop moved; these measurements are diagnostic, never permission to pass.
+local function propReport(r,p,c)
+ if contactType(r,p,c.q)~='objet' or call('ENTITY::GET_ENTITY_MODEL','h->u64',c.q)~=c.model then
+  log('contact '..c.kind..' : mesure indisponible');return
+ end
+ if c.door then
+  if call('OBJECT::_HAS_DOOR_BEEN_REGISTERED','u64->b',c.door) and call('OBJECT::DOOR_SYSTEM_GET_IS_PHYSICS_LOADED','u64->b',c.door) then
+   local ratio=call('OBJECT::_GET_DOOR_OPEN_RATIO','u64->f32',c.door)
+   log(string.format('contact porte : ouverture %.3f => %.3f',c.ratio,ratio))
+  end
+ else
+  local x,y=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',c.q,true)
+  log(string.format('contact mobile : avance=%.3f m deplacement=%.3f m',(x-c.x)*c.fx+(y-c.y)*c.fy,math.sqrt((x-c.x)^2+(y-c.y)^2)))
+ end
+end
+local function leanOn(r,p,hit)
+ local q=hit.q
+ if r.flight or r.safety or r.bumper or r.nearby or r.lostStop or not r.checked or r.stepMs>150 or contactType(r,p,q)~='objet' then return false,'mixte' end
+ local kind=furniture(r,p,q)
+ if not kind then return false,'fixe ou protege' end
+ local fx,fy=-math.sin(r.h),math.cos(r.h)
+ local dx,dy=hit.x-r.x,hit.y-r.y
+ local gap=dx*fx+dy*fy
+ if not (gap>.06 and math.abs(dx*fy-dy*fx)<.37) then return false,'hors axe' end
+ local room=math.max(0,gap-.52)
+ r.freeStep=math.min(r.freeStep or math.huge,room)
+ local approach=speed
+ speed=math.min(speed,math.sqrt(2.25+18*room))
+ if gap>.69 then return true end
+ -- Even after a successful native request a colliding surface is solid.
+ -- Wait behind it until two fresh full sweeps agree. No force on release.
+ r.freeStep=0
+ if not r.pressProp then return false,'roue libre' end
+ local c=r.touchProp
+ if c and c.q==q then
+  if kind~=c.kind or call('ENTITY::GET_ENTITY_MODEL','h->u64',q)~=c.model then return false,'objet remplace' end
+  c.clear=0
+  if r.time-c.at>.98 then return false,'sans degagement' end
+  return true
+ end
+ if c or r.time<(r.propCooldown or 0) then return false,'contacts rapproches' end
+ local ok,held=pcall(call,'WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX','h,i32->h',p,0)
+ if not ok or type(held)~='string' or #held~=16 or held==q or call('ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY','h,h->b',q,p) then return false,'equipement' end
+ local x,y,z=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',q,true)
+ if not ((x-hit.x)^2+(y-hit.y)^2<4.84 and math.abs(z-r.z)<2.8) then return false,'position' end
+ local contact={q=q,kind=kind,at=r.time,clear=0,x=x,y=y,fx=fx,fy=fy,model=call('ENTITY::GET_ENTITY_MODEL','h->u64',q)}
+ if kind=='porte' then
+  if call('OBJECT::_IS_PROP_A_DOOR','h->b',q)~=true then return false,'porte inconnue' end
+  local id=call('OBJECT::_GET_DOOR_FROM_ENTITY','h->u64',q)
+  if type(id)~='string' or #id~=18 or not string.match(id,'^0[xX]%x+$') or string.match(id,'^0[xX]0+$')
+   or string.match(string.lower(id),'^0xf+$') or not call('OBJECT::_HAS_DOOR_BEEN_REGISTERED','u64->b',id)
+   or call('OBJECT::_IS_LOCKED_DOOR','u64->b',id)~=false or call('OBJECT::_IS_BARRED_DOOR','u64->b',id)~=false
+   or call('OBJECT::_IS_STUCK_DOOR','u64->b',id)~=false or not call('OBJECT::DOOR_SYSTEM_GET_IS_PHYSICS_LOADED','u64->b',id) then return false,'porte protegee' end
+  local ratio=call('OBJECT::_GET_DOOR_OPEN_RATIO','u64->f32',id)
+  if not (math.abs(ratio)<.97) then return false,'battant en butee' end
+  contact.door=id;contact.ratio=ratio
+  call('OBJECT::_START_DOOR_SWING_AWAY_FROM_PLAYER','u64,f32,b->',id,math.clamp(.56+.08*approach,.58,.96),false)
+  log(string.format('contact porte : demande d=%.2f ouverture=%.2f',gap,ratio))
+ else
+  local vx,vy,vz=call('ENTITY::GET_ENTITY_VELOCITY','h,i32->v3',q,-1)
+  if not (vx*vx+vy*vy<16 and math.abs(vz)<2) then return false,'objet rapide' end
+  local impulse=math.clamp(.85+.43*approach,1,3.2)-math.max(0,vx*fx+vy*fy)
+  if impulse>.08 then
+   call('ENTITY::APPLY_FORCE_TO_ENTITY','h,i32,v3,v3,i32,b,b,b,b,b->',q,1,
+    fx*impulse,fy*impulse,0,0,0,0,0,false,true,true,false,true)
+  end
+  log(string.format('contact mobile : d=%.2f impulsion=%.2f',gap,math.max(0,impulse)))
+ end
+ r.touchProp=contact;r.propCooldown=r.time+.42
+ return true
+end
 local function mobileHit(r,p,batch,q,probe)
  local kind=contactType(r,p,q)
+ if kind=='objet' then return propHit(r,p,batch,q,probe) end
+ if batch.prop then return false,'mixte' end
  if kind~='pieton' and kind~='vehicule' then return false end
  local x,y,z=buffer.readf32(probe.pos,0),buffer.readf32(probe.pos,4),buffer.readf32(probe.pos,8)
  local fx,fy=-math.sin(batch.h),math.cos(batch.h)
@@ -841,7 +941,8 @@ end -- bump helpers
 -- Two overlapping swept volumes, with the lower start in front of the MR01 shell.
 -- Advance only on a complete, recent pair taken along this heading. No stale pass.
 local function heldWeapon(r,p)
- if not r.gun then return nil end
+ -- The gun can still be in hand between aim sessions. Keep the extra
+ -- collision sweep for the exact equipped handle during low carry too.
  local ok,q=pcall(call,'WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX','h,i32->h',p,0)
  if ok and type(q)=='string' and #q==16 and q~=nullHandle and q~=p and q~=r.obj then return q end
  return nil
@@ -1095,7 +1196,7 @@ clearPath=function(r,p,want)
        if batch.exclude~=q then batch.recheck=true;r.extraProbe=q end
       elseif q==p or q==r.obj then
        if not r.selfNoted then log('sonde '..probe.level..' : '..(if q==p then 'pilote' else 'roue')..' exclu');r.selfNoted=true end
-      elseif q==held and held~=probe.held then
+      elseif (q==held or q==probe.held) and held~=probe.held then
        batch.recheck=true -- changed weapon during the sweep; withhold travel until retested
       elseif q==probe.held and q==held then
        if not r.weaponProbe then log('sonde : arme en main, controle avant supplementaire');r.weaponProbe=true end
@@ -1118,6 +1219,7 @@ clearPath=function(r,p,want)
     end
    end
   end
+  if batch.prop and r.touchProp then r.touchProp.clear=0 end
   if waiting and r.time-batch.time<.25 then return false,batch.hit or batch.invalid end
   if waiting or r.time-batch.time>=.16 then batch.invalid=true end
   r.bankRetry=batch.bankRetry or false
@@ -1165,18 +1267,19 @@ clearPath=function(r,p,want)
   if forward then reach=math.max(.92,reach) end
   -- A hit on the held weapon is not clearance. Require a second forward sweep
   -- ignoring that exact handle in the same batch, without masking world props.
-  for i=1,(if extra then 5 elseif held then 3 else 2) do
-   if i==3 and not held then continue end
-   local low=i==1 or i==4
+  local lowCarry=held and not r.gun
+  for i=1,(if lowCarry then 6 elseif extra then 5 elseif held then 3 else 2) do
+   if (i==3 and not held) or ((i==4 or i==5) and not extra) then continue end
+   local low=i==1 or i==4 or i==6
    local start=if low then .43 elseif i==3 then .61 else .14
    local z=r.z+(if low then .58 else 1.17)
    local finish=reach
    if forward then start,finish=reach,.73
    elseif i>=3 then start,finish=math.max(reach,1.08),start end
-   local ignore=if i>=4 then extra elseif i==3 then held else p
+   local ignore=if i==3 or i==6 then held elseif i>=4 then extra else p
    local id=call('SHAPETEST::START_SHAPE_TEST_CAPSULE','v3,v3,f32,i32,h,i32->i32',r.x+fx*start,r.y+fy*start,z+start*slope,r.x+fx*finish,r.y+fy*finish,z+finish*slope,.32,31,ignore,7)
    if id and id~=0 and id~=-1 then
-    table.insert(nextBatch,{id=id,held=if i~=3 then held else nil,level=i,hit=buffer.create(16),pos=buffer.create(16),norm=buffer.create(16),entity=buffer.create(16)})
+    table.insert(nextBatch,{id=id,held=if i~=3 and i~=6 then held else nil,level=if i==6 then 7 else i,hit=buffer.create(16),pos=buffer.create(16),norm=buffer.create(16),entity=buffer.create(16)})
    else nextBatch.invalid=true end
   end
   -- Extra traffic channel: a rifle, ankle or a rising bank may be the
@@ -1194,6 +1297,24 @@ clearPath=function(r,p,want)
    blocked=true
   end
   r.probes=nextBatch
+  if clear and not blocked and batch.prop then
+   local ok,pass,why=pcall(leanOn,r,p,batch.prop)
+   if not ok or not pass then
+    obstacle(r,p,batch.prop.q,if ok then why else 'contact indisponible : '..tostring(pass));blocked=true
+   end
+  elseif clear and not blocked and r.touchProp then
+   local c=r.touchProp
+   if batch.mobile or batch.flank then blocked=true
+   else
+    c.clear+=1
+    if c.clear<2 then r.freeStep=0
+    else
+     pcall(propReport,r,p,c)
+     log('contact '..c.kind..' : passage libre');r.touchProp=nil
+    end
+   end
+  end
+  if blocked and r.touchProp then pcall(propReport,r,p,r.touchProp);r.touchProp=nil end
   if r.bumper then
    local ok=pcall(followContact,r,p,clear and not blocked and (not batch.mobile or batch.mobile.q==r.bumper.q))
    if not ok then r.bumper=nil;blocked=true end
@@ -1311,7 +1432,7 @@ do
   if not b or not b.owned then return end
   local ok,done=pcall(anim.pose.clear_all)
   if not ok or not done then r.balanceExpiry=r.time+.19 end
-  b.owned=false;b.pitch=0;b.bank=0;b.drive=0;b.curve=0;b.spread=0;b.fade=0;b.relax=0
+  b.owned=false;b.pitch=0;b.bank=0;b.drive=0;b.curve=0;b.spread=0;b.fade=0;b.relax=0;b.carry=0;b.gearAt=nil
  end
  function balance.disable(r,why)
   balance.clear(r);r.balance=nil
@@ -1348,10 +1469,16 @@ do
   open+=ease*(2.8+5.6*reach+1.25*loosen)
   swing+=ease*(3.7*math.sin(u-.85)-1.8*lift-1.6)
   bend+=ease*(3.6+7.5*reach+6.2*lift)
-  local a=ease*b.fade
+  -- A firearm follows the hand. Bring the forearm in front of the hip
+  -- instead of swinging the muzzle past the knee. Keep the free hand alive.
+  local carry=if side>0 then b.carry*(1-.28*load-.24*math.abs(b.curve)) else 0
+  open+=(3.6-open)*.72*carry
+  swing+=(-4+1.3*wave-swing)*carry
+  bend+=(32+2.7*loosen-bend)*carry
+  local a=ease*b.fade*(1-.82*carry)
   return rotation(0,-side*open*b.fade,swing*b.fade),
    rotation(side*3.4*loosen*a,0,bend*b.fade),
-   rotation(side*(6*math.sin(u-.7)+2*loosen)*a,side*3.2*loosen*a,(5*math.sin(u-1.2)-3*lift)*a)
+   rotation(side*(6*math.sin(u-.7)+2*loosen)*a,side*3.2*loosen*a,(5*math.sin(u-1.2)-3*lift)*a+6*carry*b.fade)
  end
  function balance.apply(p,r,dt,prior,steer,turn,gas,brake,moved)
   local b=r.balance
@@ -1375,6 +1502,13 @@ do
   b.bank=follow(b.bank,7.5*curve,9)
   b.drive=follow(b.drive,drive,6.2);b.curve=follow(b.curve,curve,6.6)
   b.spread=follow(b.spread,1.4+2.2*roll+2.4*math.abs(drive)+3.6*math.abs(curve)+(if r.flight then 6 else 0),6)
+  if r.time>=(b.gearAt or 0) then
+   b.gearAt=r.time+.18
+   local ok,q=pcall(call,'WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX','h,i32->h',p,0)
+   b.armed=ok and type(q)=='string' and #q==16 and q~=nullHandle and q~=r.obj and q~=p
+    and call('ENTITY::DOES_ENTITY_EXIST','h->b',q) and call('WEAPON::IS_PED_ARMED','h,i32->b',p,4)
+  end
+  b.carry=follow(b.carry or 0,if b.armed and not r.flight then 1 else 0,9)
   b.relax=follow(b.relax,if r.flight then 0 else 1-.40*roll,4.2)
   b.phase+=dt*(1.55+.45*roll);b.fade=follow(b.fade,1,7)
   local wave=math.sin(b.phase);local drift=math.sin(b.phase*1.71+.8)
@@ -1452,16 +1586,40 @@ local function aimPoint(p,r,dt)
  end
  return y,x
 end
--- Read the current weapon's forward axis, not the other hand. Estimate the
--- grip correction in hand-local space on stable frames; never rotate the prop.
+-- Entity forward was perpendicular to the actual grip on a sidearm. Use a
+-- measured barrel-to-muzzle axis when the model exposes both landmarks.
+-- Otherwise only trust a basis axis already close to the requested aim.
+local function barrel(r,gun,prev)
+ local c,s=math.cos(r.h),math.sin(r.h)
+ local along=mul(mul(prev,{1,0,0,0}),inv(prev))
+ local function align(x,y,z) return (x*c+y*s)*along[1]+(-x*s+y*c)*along[2]+z*along[3] end
+ if r.sockets==nil then
+  local a,tip=pcall(bone,gun,'gun_muzzle');local b,back=pcall(bone,gun,'gun_barrel')
+  r.sockets=if a and b and tip~=back then {tip,back} else false
+ end
+ if r.sockets then
+  local x,y,z=call('ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE','h,i32->v3',gun,r.sockets[1])
+  local a,b,d=call('ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE','h,i32->v3',gun,r.sockets[2])
+  local n=math.sqrt((x-a)^2+(y-b)^2+(z-d)^2)
+  if n>.035 and n<1.3 and align(x-a,y-b,z-d)>.72*n then
+   r.barrel='canon';return (x-a)/n,(y-b)/n,(z-d)/n
+  end
+ end
+ local x,y,z=call('ENTITY::GET_ENTITY_FORWARD_VECTOR','h->v3',gun)
+ if align(x,y,z)>.85 then r.barrel='Y';return x,y,z end
+ local a,b,d=call('ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS','h,v3->v3',gun,0,0,0)
+ x,y,z=call('ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS','h,v3->v3',gun,1,0,0)
+ if align(x-a,y-b,z-d)>.85 then r.barrel='X';return x-a,y-b,z-d end
+ r.barrel='inconnu';return nil
+end
 local function grip(r,gun,pose)
- if gun~=r.trackWeapon then r.trackWeapon=gun;r.wristFix=nil;r.gunDir=nil end
+ if gun~=r.trackWeapon then r.trackWeapon=gun;r.wristFix=nil;r.gunDir=nil;r.sockets=nil;r.axisGap=nil;r.barrel=nil end
  local fix=r.wristFix or I
  if gun and r.gunDir and not r.shot and not r.loading and r.raise==1 then
   local prev=r.gunDir
   local dot=math.abs(prev[1]*pose[1]+prev[2]*pose[2]+prev[3]*pose[3]+prev[4]*pose[4])
   if dot>.99965 then
-   local ok,x,y,z=pcall(call,'ENTITY::GET_ENTITY_FORWARD_VECTOR','h->v3',gun)
+   local ok,x,y,z=pcall(barrel,r,gun,prev)
    if ok and type(x)=='number' and math.abs(x*x+y*y+z*z-1)<.025 then
     local c,s=math.cos(r.h),math.sin(r.h)
     local dir=mul(mul(inv(prev),{x*c+y*s,-x*s+y*c,z,0}),prev)
@@ -1470,7 +1628,7 @@ local function grip(r,gun,pose)
     local v=mul(mul(inv(hand),{x*c+y*s,-x*s+y*c,z,0}),hand)
     if v[1]>.32 then
      local n=math.sqrt(2+2*v[1]);local wanted={0,v[3]/n,-v[2]/n,n*.5}
-     if wanted[4]<.955 then wanted=qm(I,wanted,.302/math.acos(wanted[4])) end
+     if wanted[4]<math.cos(.12) then wanted=qm(I,wanted,.12/math.acos(wanted[4])) end
      fix=qm(fix,wanted,.28);r.wristFix=fix
     end
    end
@@ -1491,16 +1649,23 @@ aimArms=function(p,r,dt,wheel)
  r.raise=math.min(1,(r.raise or 0)+dt*7.5)
  local a,b=.5*r.armYaw,.5*r.armPitch
  local rot=mul({0,0,math.sin(a),math.cos(a)},{math.sin(b),0,0,math.cos(b)})
- local upper=mul(rot,upperBase);local rest=rightRest[if r.clip=='support' then 1 else 2]
- local fix=grip(r,heldWeapon(r,p),mul(mul(upper,elbow),handBase))
+ -- Shift the grip toward the sight line without yawing the muzzle with
+ -- the shoulder. Fade the offset at the travel limits to avoid crossing.
+ local centre=math.max(0,1-(r.armYaw/ARC)^2)
+ local roll=.064*centre;local lift=.071*math.max(0,1-(r.armPitch/TILT)^2)
+ local tuck=mul({0,0,math.sin(roll),math.cos(roll)},{math.sin(lift),0,0,math.cos(lift)})
+ local upper=mul(mul(rot,tuck),upperBase);local rest=rightRest[if r.clip=='support' then 1 else 2]
+ local aim=mul(mul(mul(rot,upperBase),elbow),handBase)
+ local hand=mul(inv(mul(upper,elbow)),aim)
+ local fix=grip(r,heldWeapon(r,p),aim)
  local rows={skel_r_upperarm=row(qm(rest[1],mul(clavInv,upper),r.raise)),
-  skel_r_forearm=row(qm(rest[2],elbow,r.raise)),skel_r_hand=row(qm(I,mul(handBase,fix),r.raise))}
+  skel_r_forearm=row(qm(rest[2],elbow,r.raise)),skel_r_hand=row(qm(I,mul(hand,fix),r.raise))}
  local ok,reason=anim.pose.set_many(p,rows,{weight=1,additive=false,ttl=180})
  assert(ok,reason or 'rotation refusee');r.armOwned=true
  if not r.armAt then r.armAt=r.time+.25 end
  if r.fired or r.time>=r.armAt then
   local l=point(p,r,bone(p,'skel_l_hand'));local d=point(p,r,bone(p,'skel_r_hand'))
-  log(string.format('main droite %s cible=%s cap=%.1f pitch=%.1f poignet=%s axe=%.1f point=%s mainD %.2f %.2f %.2f reposG %.2f %.2f %.2f',r.clip,tostring(r.aimPoint~=nil),math.deg(r.armYaw),math.deg(r.armPitch),tostring(r.wristFix~=nil),r.axisGap or -1,tostring(r.marker~=nil),d[1],d[2],d[3]-r.height,l[1],l[2],l[3]-r.height))
+  log(string.format('main droite %s cible=%s cap=%.1f pitch=%.1f poignet=%s axe=%.1f ref=%s point=%s mainD %.2f %.2f %.2f reposG %.2f %.2f %.2f',r.clip,tostring(r.aimPoint~=nil),math.deg(r.armYaw),math.deg(r.armPitch),tostring(r.wristFix~=nil),r.axisGap or -1,r.barrel or '-',tostring(r.marker~=nil),d[1],d[2],d[3]-r.height,l[1],l[2],l[3]-r.height))
   r.armAt=r.time+.7
  end
 end
@@ -1683,7 +1848,12 @@ local function wristCheck(p,r)
  local width,top,tilt=if moving then .51 else .43,if moving then .10 else .05,if moving then .175 else .115
  local ok=l[1]<-.14 and l[1]>-width and q[1]>.14 and q[1]<width and math.abs(l[2])<.28 and math.abs(q[2])<.28 and a>-.24 and b>-.24 and a<top and b<top and math.abs(a-b)<tilt
  log(string.format('079 poignets %s G %.3f %.3f %.3f D %.3f %.3f %.3f ecart=%.3f valide=%s',r.clip,l[1],l[2],a,q[1],q[2],b,q[1]-l[1],tostring(ok)))
- return ok,(q[1]-l[1])>0 and (q[1]-l[1])<.52 and math.abs(a-b)<.21
+ -- Some brief game gestures raise just one hand after holstering. This
+ -- is not a valid support pose; it only qualifies for a timed neutral test.
+ local function raised(w,h) return math.abs(w[1])<.45 and w[2]>.14 and w[2]<.56 and h>.16 and h<.62 end
+ local function down(w,h) return math.abs(w[1])<.43 and math.abs(w[2])<.26 and h>-.24 and h<.05 end
+ local gesture=l[1]<-.14 and q[1]>.14 and ((raised(l,a) and down(q,b)) or (raised(q,b) and down(l,a)))
+ return ok,(q[1]-l[1])>0 and (q[1]-l[1])<.52 and math.abs(a-b)<.21,gesture
 end
 local function assess(p,r)
  local support=r.clip=='support'
@@ -1726,7 +1896,20 @@ local function assess(p,r)
  end
  if not r.gun and r.dict==FIT and good and (not r.validated or r.fitPass<=2 or r.time>=(r.wristAt or 0)) then
   r.wristAt=r.time+2.5
-  local valid,holding=wristCheck(p,r)
+  local valid,holding,gesture=wristCheck(p,r)
+  local parked=support and r.proven and r.validated and speed==0 and not r.flight and not r.returning
+  if parked and (gesture or r.handPause) then
+   if not r.handPause then
+    r.handPause=r.time+1.55;balance.clear(r);log('079 geste au repos : attente neutre')
+   end
+   if not valid and (not gesture or r.time>=r.handPause) then
+    r.supportFault=gesture;error('geste non resolu support')
+   end
+   if not valid or not r.onceNeutral then
+    r.onceNeutral=valid;r.checked=false;r.sample=r.time+(if valid then .16 else .24);r.wristAt=0;return
+   end
+   r.handPause=nil;r.onceNeutral=nil;log('079 geste termine : reprise')
+  end
   if r.balance and r.balance.owned then
    if not valid then
     -- One neutral retry after expiry, only with confirmed feet. Never
@@ -2303,6 +2486,8 @@ local function tick()
   end
  end
  if not gas then r.safety=false end
+ r.pressProp=gas and not brake
+ if not gas and r.touchProp then r.touchProp=nil end
  if r.checked and not r.saved then
   if r.index~=preference() then remember(r.index) end
   r.saved=true
@@ -2328,7 +2513,7 @@ local function tick()
   tell(if r.gun then 'appuis perdus en visee, descente' elseif r.returning then 'retour arme impossible, descente' elseif r.supportFault and not quarantine and not bypass then 'Appuis perdus - remonte a l arret' elseif r.dict==FIT then 'pose refusee, prochaine montee en 071' else 'animation invalide, descente');return
  end
  if r.returning and r.checked then r.returning=false;log('armes : appuis recuperes') end
- if not r.clip or (r.clip=='support' and not r.checked and speed==0 and not r.gun) then
+ if r.handPause or not r.clip or (r.clip=='support' and not r.checked and speed==0 and not r.gun) then
   if r.probes then clearPath(r,p,false) end
   balance.clear(r);updateCam(r,dt);return
  end
@@ -2401,4 +2586,4 @@ local function tick()
 end
 vise.on_tick(function() local ok,e=pcall(tick);if not ok then pcall(stop,tostring(e)) end end)
 vise.on_unload(stop)
-log('0.9.15 | One Wheel. No Rules. | secondaire | idle | remontee | equilibre | Tab/LB/* armes | relax | approche | reception | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
+log('0.9.16 | One Wheel. No Rules. | portes | objets | prise | idle | equilibre | Tab/LB/* armes | relax | approche | reception | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
