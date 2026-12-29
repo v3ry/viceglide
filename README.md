@@ -1,8 +1,10 @@
 # ViceGlide — Electric Unicycle Mod
 
-*One Wheel. No Rules.* · [v0.9.16](https://github.com/v3ry/viceglide/tree/v0.9.16) · [v3ry3D](https://www.v3ry3d.com/)
+*One Wheel. No Rules.* · [v1.0.0-rc.1](https://github.com/v3ry/viceglide/tree/v1.0.0-rc.1) · [v3ry3D](https://www.v3ry3d.com/)
 
 Mod solo en Luau pour **VISE 1.2.0** et le mode histoire de GTA VI `1.0.2.1`. Douze roues pilotables sans remplacer les véhicules du jeu. Poses 079 : pied gauche sur la pédale, pied droit à terre au repos, impulsion pour démarrer.
+
+**Version de test, avant la 1.0 finale.** Sur le plat, compare la V8S et la P6 depuis l’arrêt, puis approche au pas une voiture ordinaire, de face et légèrement de biais. Vérifie que le frein coupe la poussée, que la roue ne passe pas sous le pare-chocs et que les voitures de mission restent protégées. Teste aussi en visée et à la manette.
 
 **Premier essai :** active Verr Num, monte avec le **5 du pavé** sur un sol plat, attends l’appui du pied droit, puis appuie sur **3**. Tu passes de la MR01 à la V8S. Sans nouvelle pression pendant 1,15 s, le modèle est chargé. Avec **1** depuis la MR01, tu peux aussi passer directement à la P6 piste. Accélère avec **8** et freine avec **2**.
 
@@ -22,9 +24,11 @@ Mod solo en Luau pour **VISE 1.2.0** et le mode histoire de GTA VI `1.0.2.1`. Do
 
 Dans `vise.log`, `contact porte : demande` / `contact mobile : d=` indiquent la tentative. Vérifier ensuite `ouverture … => …` ou `avance=…` pour savoir si l’objet a réellement bougé. `passage libre` indique deux contrôles dégagés, pas à lui seul un déplacement. Pour comparer, essayer un battant ouvrable à pied, un cône mobile, puis une porte fermée à clé et un mur.
 
-**Contacts.** Les piétons en ragdoll peuvent recevoir une poussée vers l’avant de la roue et vers le haut ; les véhicules une poussée plus horizontale. La roue perd davantage de vitesse contre une voiture. Le script limite son avance à la place réellement libérée par la cible, même si la sonde perd le contact au dernier instant. Pour une voiture immobile ou presque, il garde une marge de 84 cm devant la roue et n’applique qu’une petite impulsion horizontale au contact, sans réveil forcé ni écriture de vitesse. Sur une voiture en mouvement, il limite la correction longitudinale par rapport à la vitesse initiale et effectue au plus deux écritures par impulsion. Il ne supprime ni ne téléporte la cible. Un véhicule bloqué peut résister ; tourner pour le contourner. Un mur, une entité de mission, des obstacles simultanés ou un contact incertain restent prioritaires et peuvent imposer un arrêt.
+**Contacts avec les voitures.** Une voiture ordinaire qui se rapproche reçoit une poussée horizontale dès le contact, même si la roue avance au pas. Devant une voiture arrêtée ou presque, garde les gaz : si la voiture résiste et que la sonde confirme le contact, la roue donne jusqu’à trois impulsions de renfort. La marge de sécurité reste de 84 cm. La roue n’avance que dans l’espace réellement libéré. Si la voiture est coincée, relâche les gaz puis réessaie ou contourne-la. Le script ne la réveille pas de force et ne lui impose pas de vitesse. Aucun déplacement n’est garanti.
 
-**Vérification en jeu.** Dans `vise.log`, `relief sol` et `relief face` distinguent une pente reconnue d’un obstacle. Chercher `saut` et `reception` pour le vol. `projection` donne la vitesse demandée ; `impact` indique la vitesse relue, le déplacement réel dans l’axe et le nombre de corrections. `trafic sonde` signale la première voiture détectée par la sonde supplémentaire. `trafic retenue` précise la cause, la phase (approche ou contact), la distance et le nombre d’écritures de vitesse. Une perte d’identifiant ne prouve pas une suppression par le jeu. `appui stationne` signale un contact avec une voiture quasi immobile. `approche … mission` indique une cible protégée. `reception resonde sol` signale la seconde mesure à l’atterrissage. `relief continu` identifie une mesure de sol récupérée. `frein … motif=` explique les refus ; `chute pieton` indique le résultat de la demande, `chute bilan` si la chute a été observée. `attente pieton` ne signifie pas que le piéton a été poussé. `impact pieton` mesure le déplacement, qui peut aussi venir de la marche du piéton. Les tests simulent notamment une cible immobile malgré l’impulsion, une perte de détection et une réaction retardée. Ils ne garantissent pas la réponse de la physique du jeu.
+**Autres contacts.** Sur une voiture déjà en mouvement, le script borne la correction longitudinale par rapport à la vitesse initiale et effectue au plus deux écritures de vitesse par choc. Les piétons en ragdoll peuvent recevoir une impulsion vers l’avant et vers le haut. Les entités protégées, les contacts ambigus et les murs restent prioritaires. Le mod ne supprime ni ne téléporte les cibles.
+
+**Vérification en jeu.** Dans `vise.log`, `relief sol` et `relief face` distinguent une pente reconnue d’un obstacle. Chercher `saut` et `reception` pour le vol. `projection` donne la vitesse demandée ; `impact` indique la vitesse relue, le déplacement réel dans l’axe et le nombre de corrections. `trafic sonde` signale la première voiture détectée par la sonde supplémentaire. `trafic retenue` précise la cause, la phase (approche ou contact), la distance et le nombre d’écritures de vitesse. Une perte d’identifiant ne prouve pas une suppression par le jeu. `appui stationne` indique l’impulsion initiale devant une voiture presque immobile, `appui suivi` les renforts. Dans `impact vehicule`, comparer `impulsions` à `deplacement` après environ 0,82 s : quatre impulsions pour zéro mètre signifient que la voiture n’a pas cédé. `approche … mission` indique une cible protégée. `reception resonde sol` signale la seconde mesure à l’atterrissage. `relief continu` identifie une mesure de sol récupérée. `frein … motif=` explique les refus ; `chute pieton` indique le résultat de la demande, `chute bilan` si la chute a été observée. `attente pieton` ne signifie pas que le piéton a été poussé. `impact pieton` mesure le déplacement, qui peut aussi venir de la marche du piéton. Les tests simulent notamment une cible immobile malgré l’impulsion, une perte de détection et une réaction retardée. Ils ne garantissent pas la réponse de la physique du jeu.
 
 **Garage 0.9.6 :** BeGlide Falko, T4X et XR30 aux positions 09–11. Depuis la MR01, appuyer deux fois sur `1` avant la fin de la sélection pour atteindre la XR30. Les anciens choix restent valables : la sauvegarde utilise un identifiant stable, pas le numéro affiché.
 
@@ -40,24 +44,28 @@ Dans `vise.log`, `contact porte : demande` / `contact mobile : d=` indiquent la 
 - Les commandes de garage ne s’appliquent qu’à l’arrêt, hors visée et recharge. **L1 / LB + droite** reste réservé au taxi. La sélection des armes et le téléphone masquent l’affichage. Si le texte dimensionné n’est pas disponible, le compteur utilise des segments dessinés par le HUD.
 - À grande vitesse, la vitesse de rotation diminue, les sondes regardent plus loin et le sol est vérifié sur le trajet. Le mod s’arrête si les données manquent ; il ne supprime pas un piéton ou une voiture pour libérer le passage. Tester en terrain dégagé avant de rouler en circulation. Les sondes ne garantissent pas une collision physique parfaite.
 
+## Départ et reprise
+
+Le garage indique le **0–20 km/h** estimé à pleine puissance sur sol plat. Chaque modèle a son propre départ, sa reprise et sa perte de couple à haute vitesse. Ce sont des réglages du mod, pas des mesures constructeur. Le chronomètre théorique exclut la pose de montée, la latence des sondes et les obstacles. Les plafonds et le freinage ne changent pas.
+
 ## D’où viennent les vitesses ?
 
 Sélection de roues de ville, polyvalentes et sportives présentes dans les [guides 2026](https://oneride.eu/guides/electric-unicycle-buyers-guide) et catalogues des fabricants. Ce n’est pas un classement des ventes. Les marques affichées sont fictives : InMotive, NoxFet, KingTone, BeGlide et Leonida. Les liens documentent les modèles réels ayant inspiré chaque plafond. Les performances n’impliquent aucune affiliation.
 
-| Modèle en jeu | km/h | Référence utilisée dans le jeu |
-|---|---:|---|
-| Leonida MR01 | 25 | Modèle fictif d’origine, inchangé. |
-| [InMotive V8S](https://inmotionworld.com/products/inmotion-v8s) | 35 | 22 mph annoncés, arrondis à 35 ; certains marchés limitent la roue à 25 par défaut. |
-| [InMotive V9](https://eu.inmotionworld.com/fr/blogs/news/inmotion-v9-how-air-suspension-is-changing-the-electric-unicycle-game) | 45 | 45 km/h annoncés pour la version non bridée. |
-| [NoxFet AERO](https://www.nosfet.com/aero) | 55 | 55 km/h atteints sur circuit fermé avec batterie pleine. Pas les 78 à vide. |
-| [KingTone S16 Pro](https://www.kingsong.com/products/kingsong-s16-pro) | 60 | 60 km/h maximum annoncés ; la S16 standard est une autre variante. |
-| [KingTone S22 Pro+](https://www.kingsong.com/pages/s22-pro-spec) | 70 | 70 km/h annoncés pour la Pro+, pas une mesure de la S22 classique. |
-| [InMotive V13](https://inmotionworld.com/blogs/blog/euc-top-speed-freespin-vs-safe-limit) | 90 | 56 mph en charge, arrondis à 90. Les 140 km/h à vide ne sont pas utilisés. |
-| [KingTone F18](https://www.kingsong.com/products/kingsong-f18) | 107 | Le constructeur indique 67 mph / 107 km/h. La valeur métrique est reprise telle quelle. |
-| [BeGlide Falko](https://eucreview.com/articles/begode-falcon-review) | 50 | Inspiration : Begode Falcon. Maximum distributeur de 31 mph, distinct de la vitesse de croisière. |
-| [BeGlide T4X](https://ewheels.com/products/begode-t4-t4-pro-1440-1800wh-battery-2500w-motor) | 58 | Inspiration : Begode T4. Estimation eWheels en charge (~36 mph), pas les 78 km/h à vide. |
-| [BeGlide XR30](https://ewheels.com/products/begode-ex30) | 89 | Inspiration : Begode EX30. 55 mph annoncés par eWheels, arrondis à 89 km/h. |
-| [InMotive P6 piste](https://inmotionworld.com/blogs/blog/inmotion-p6-track-testing-racing-guide) | 108 | 108 km/h atteints sur circuit à Shenzhen (essai Wrong Way! rapporté par INMOTION), pas les 150 annoncés. Ce plafond correspond à cet essai, pas à un record absolu. |
+| Modèle en jeu | km/h | 0–20 estimé | Référence utilisée dans le jeu |
+|---|---:|---:|---|
+| Leonida MR01 | 25 | 2,23 s | Modèle fictif d’origine, inchangé. |
+| [InMotive V8S](https://inmotionworld.com/products/inmotion-v8s) | 35 | 3,28 s | 22 mph annoncés, arrondis à 35 ; certains marchés limitent la roue à 25 par défaut. |
+| [InMotive V9](https://eu.inmotionworld.com/fr/blogs/news/inmotion-v9-how-air-suspension-is-changing-the-electric-unicycle-game) | 45 | 2,47 s | 45 km/h annoncés pour la version non bridée. |
+| [NoxFet AERO](https://www.nosfet.com/aero) | 55 | 1,84 s | 55 km/h atteints sur circuit fermé avec batterie pleine. Pas les 78 à vide. |
+| [KingTone S16 Pro](https://www.kingsong.com/products/kingsong-s16-pro) | 60 | 1,67 s | 60 km/h maximum annoncés ; la S16 standard est une autre variante. |
+| [KingTone S22 Pro+](https://www.kingsong.com/pages/s22-pro-spec) | 70 | 1,31 s | 70 km/h annoncés pour la Pro+, pas une mesure de la S22 classique. |
+| [InMotive V13](https://inmotionworld.com/blogs/blog/euc-top-speed-freespin-vs-safe-limit) | 90 | 1,41 s | 56 mph en charge, arrondis à 90. Les 140 km/h à vide ne sont pas utilisés. |
+| [KingTone F18](https://www.kingsong.com/products/kingsong-f18) | 107 | 1,07 s | Le constructeur indique 67 mph / 107 km/h. La valeur métrique est reprise telle quelle. |
+| [BeGlide Falko](https://eucreview.com/articles/begode-falcon-review) | 50 | 2,01 s | Inspiration : Begode Falcon. Maximum distributeur de 31 mph, distinct de la vitesse de croisière. |
+| [BeGlide T4X](https://ewheels.com/products/begode-t4-t4-pro-1440-1800wh-battery-2500w-motor) | 58 | 1,56 s | Inspiration : Begode T4. Estimation eWheels en charge (~36 mph), pas les 78 km/h à vide. |
+| [BeGlide XR30](https://ewheels.com/products/begode-ex30) | 89 | 1,18 s | Inspiration : Begode EX30. 55 mph annoncés par eWheels, arrondis à 89 km/h. |
+| [InMotive P6 piste](https://inmotionworld.com/blogs/blog/inmotion-p6-track-testing-racing-guide) | 108 | 0,93 s | 108 km/h atteints sur circuit à Shenzhen (essai Wrong Way! rapporté par INMOTION), pas les 150 annoncés. Ce plafond correspond à cet essai, pas à un record absolu. |
 
 Valeurs consultées le 29 décembre 2026. **Une vitesse annoncée n’est pas un relevé GPS indépendant**, ni une vitesse conseillée. Terrain, charge, batterie, température, version et bridage modifient les performances réelles. Voir aussi les différences de mesure détaillées pour [l’AERO](https://eucreview.com/articles/nosfet-aero-review).
 
@@ -108,7 +116,7 @@ Le buste suit la prise de vitesse (jusqu’à 13° vers l’avant), puis se redr
 - **Arme secondaire** : si la première arme est vide, choisir la seconde avec `Tab` ou `LB`, relâcher le tir, viser puis cliquer ou presser `RT`. Même après une remontée, si le jeu signale encore « pas prête », le mod compare le modèle, l’identifiant d’inventaire et le chargeur de l’arme en main pendant la visée puis au clic. Une arme vide ou non identifiée ne permet pas cette reprise. Aucun échange forcé, aucune munition ajoutée. `reprise : selection` indique une demande ; vérifier ensuite `detente bilan` avec `tir=true` et `baisse=true` dans `vise.log`.
 - **Tir maintenu** : viser puis maintenir le tir. Sur les modèles automatiques reconnus, chaque nouvelle demande attend une baisse du chargeur, la fin du tir natif et la cadence de l’arme si elle est disponible. Les armes non reconnues, semi-automatiques et à rafale limitée conservent une demande par pression. Le jeu reste seul responsable des projectiles et des munitions. Le maintien ne relance pas la pose 079.
 - **Recharge** : en fin de chargeur, la rafale peut reprendre sur la même arme si les deux commandes sont restées enfoncées et si le remplissage est confirmé. Relâcher, changer d’arme ou ouvrir le téléphone interrompt le maintien. Pas de tir différé après relâchement.
-- **Contrôle en jeu** : vérifier la souris à pied, monter avec `5`, regarder dans les deux directions, redescendre et vérifier la souris à pied une seconde fois. Dans `vise.log`, rechercher `ViceGlide: 0.9.16`, `camera mouvement`, `secteur : rendu` et `commande`. Pour les armes, comparer `arme : … mode=auto`, `maintien : demandes=… baisses=…` et les bilans du chargeur. Les tests hors jeu ne confirment ni les entrées physiques ni la cadence réelle.
+- **Contrôle en jeu** : vérifier la souris à pied, monter avec `5`, regarder dans les deux directions, redescendre et vérifier la souris à pied une seconde fois. Dans `vise.log`, rechercher `ViceGlide: 1.0.0-rc.1`, `camera mouvement`, `secteur : rendu` et `commande`. Pour les armes, comparer `arme : … mode=auto`, `maintien : demandes=… baisses=…` et les bilans du chargeur. Les tests hors jeu ne confirment ni les entrées physiques ni la cadence réelle.
 
 ## Installation
 
@@ -116,7 +124,7 @@ Le buste suit la prise de vitesse (jusqu’à 13° vers l’avant), puis se redr
 
 1. Sauvegarder l’ancien script et son fichier de préférences hors de `scripts/`. Déplacer `scripts/monoroue.luau` hors du dossier surveillé : les deux scripts ne doivent jamais être chargés ensemble.
 2. Si `scripts/.data/monoroue.json` existe, le renommer en `scripts/.data/viceglide.json` **sans écraser un fichier existant**. VISE utilise le nom du script pour retrouver les préférences, dont la dernière roue sélectionnée.
-3. Installer `scripts/viceglide.luau` et relancer le jeu. Chercher `ViceGlide: 0.9.16` dans `vise.log`. MR01 reste le nom du premier modèle du garage, pas celui du mod.
+3. Installer `scripts/viceglide.luau` et relancer le jeu. Chercher `ViceGlide: 1.0.0-rc.1` dans `vise.log`. MR01 reste le nom du premier modèle du garage, pas celui du mod.
 
 **Installation neuve ou mise à niveau du catalogue :**
 
@@ -135,7 +143,7 @@ Le buste suit la prise de vitesse (jusqu’à 13° vers l’avant), puis se redr
 
    Le constructeur contrôle le catalogue initial (296 ou 304 entrées), ses pointeurs et les enregistrements existants. Il génère 11 modèles depuis 0.9.4 ou seulement 3 depuis 0.9.5 ; les deux chemins donnent le même catalogue de 307 entrées. Il vérifie les quatre niveaux de détail des modèles générés. Il n’écrit pas dans le jeu.
 5. Sous `mods/stream/addon/`, conserver la MR01 et les deux `.zcd` fournis, puis ajouter les nouveaux `v3_mr_*.zdr` depuis la sortie du garage. Placer le **nouveau** `am_electronics.ztyp` dans `mods/stream/`, puis le seul `scripts/viceglide.luau` dans `scripts/`. Ne pas placer les tests ni une copie de sauvegarde dans ce dossier.
-6. Lancer le jeu normalement. Vérifier la bannière `ViceGlide: 0.9.16` dans `vise.log`. Vérifier en priorité `5 → 3 → 8 → 2`, l’alignement des pédales, la lecture du compteur et la mémoire du choix après une descente. En cas de chargement manquant, vérifier le catalogue et les noms des onze modèles ajoutés, pas `vise_core.dll`.
+6. Lancer le jeu normalement. Vérifier la bannière `ViceGlide: 1.0.0-rc.1` dans `vise.log`. Vérifier en priorité `5 → 3 → 8 → 2`, l’alignement des pédales, la lecture du compteur et la mémoire du choix après une descente. En cas de chargement manquant, vérifier le catalogue et les noms des onze modèles ajoutés, pas `vise_core.dll`.
 
 ## Développement
 

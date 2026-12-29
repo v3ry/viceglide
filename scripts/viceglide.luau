@@ -1,26 +1,41 @@
--- ViceGlide 0.9.16 — Electric Unicycle Mod | VISE 1.2.0 | story mode only
+-- ViceGlide 1.0.0-rc.1 — Electric Unicycle Mod | VISE 1.2.0 | story mode only
 -- ZQSD/WASD / LX,LY : conduite | Tab/L1/pave *, RMB/L2, LMB/R2, R/Cercle | Numpad 5 : monter / descendre | 8 : accelerer | 2 : freiner | 4 / 6 : tourner | 0 : vue | 1/3 : garage | decimal : limite ville
 local Body = require("body_prop")
 local function log(m) vise.log('ViceGlide: '..m) end
 local call=vise.native.call
 local key=vise.input.is_down
--- 095: IDs are stable storage keys. Riding speed, never free spin. P6 is a
+-- IDs are stable storage keys. Riding speed, never free spin. P6 is a
 -- particular track run, not the manufacturer's theoretical ceiling. See README.
 -- Acceleration and emergency braking are gameplay tuning, in m/s².
 local fleet={
- {id='mr01',name='MR01',make='Leonida',asset='v3_mr01',limit=25,accel=2.2,brake=5.0,rgb={131,236,223}},
- {id='v8s',name='V8S',make='InMotive',asset='v3_mr_v8s',limit=35,accel=2.05,brake=4.3,rgb={121,195,255}},
- {id='v9',name='V9',make='InMotive',asset='v3_mr_v9',limit=45,accel=2.45,brake=4.9,rgb={254,132,110}},
- {id='aero',name='AERO',make='NoxFet',asset='v3_mr_aero',limit=55,accel=3.0,brake=5.6,rgb={161,238,136}},
- {id='s16',name='S16 Pro',make='KingTone',asset='v3_mr_s16',limit=60,accel=3.15,brake=5.7,rgb={255,195,91}},
- {id='s22',name='S22 Pro+',make='KingTone',asset='v3_mr_s22',limit=70,accel=3.45,brake=6.1,rgb={255,116,104}},
- {id='v13',name='V13',make='InMotive',asset='v3_mr_v13',limit=90,accel=3.5,brake=6.25,rgb={176,154,250}},
- {id='f18',name='F18',make='KingTone',asset='v3_mr_f18',limit=107,accel=4.5,brake=6.8,rgb={106,218,255}},
- {id='falko',name='Falko',make='BeGlide',asset='v3_mr_falko',limit=50,accel=2.9,brake=5.35,rgb={79,224,242}},
- {id='t4x',name='T4X',make='BeGlide',asset='v3_mr_t4x',limit=58,accel=3.45,brake=6.0,rgb={255,106,82}},
- {id='xr30',name='XR30',make='BeGlide',asset='v3_mr_xr30',limit=89,accel=4.05,brake=6.65,rgb={111,163,255}},
- {id='p6',name='P6 piste',make='InMotive',asset='v3_mr_p6',limit=108,accel=5.1,brake=7.15,rgb={255,155,72}},
+ {id='mr01',name='MR01',make='Leonida',asset='v3_mr01',limit=25,launch=2.85,accel=2.25,fade=0.12,brake=5.0,rgb={131,236,223}},
+ {id='v8s',name='V8S',make='InMotive',asset='v3_mr_v8s',limit=35,launch=1.60,accel=1.90,fade=0.20,brake=4.3,rgb={121,195,255}},
+ {id='v9',name='V9',make='InMotive',asset='v3_mr_v9',limit=45,launch=2.18,accel=2.40,fade=0.23,brake=4.9,rgb={254,132,110}},
+ {id='aero',name='AERO',make='NoxFet',asset='v3_mr_aero',limit=55,launch=3.16,accel=2.94,fade=0.26,brake=5.6,rgb={161,238,136}},
+ {id='s16',name='S16 Pro',make='KingTone',asset='v3_mr_s16',limit=60,launch=3.53,accel=3.18,fade=0.32,brake=5.7,rgb={255,195,91}},
+ {id='s22',name='S22 Pro+',make='KingTone',asset='v3_mr_s22',limit=70,launch=4.65,accel=3.86,fade=0.22,brake=6.1,rgb={255,116,104}},
+ {id='v13',name='V13',make='InMotive',asset='v3_mr_v13',limit=90,launch=3.81,accel=4.14,fade=0.17,brake=6.25,rgb={176,154,250}},
+ {id='f18',name='F18',make='KingTone',asset='v3_mr_f18',limit=107,launch=5.65,accel=4.75,fade=0.20,brake=6.8,rgb={106,218,255}},
+ {id='falko',name='Falko',make='BeGlide',asset='v3_mr_falko',limit=50,launch=2.80,accel=2.77,fade=0.18,brake=5.35,rgb={79,224,242}},
+ {id='t4x',name='T4X',make='BeGlide',asset='v3_mr_t4x',limit=58,launch=4.18,accel=3.03,fade=0.34,brake=6.0,rgb={255,106,82}},
+ {id='xr30',name='XR30',make='BeGlide',asset='v3_mr_xr30',limit=89,launch=5.12,accel=4.27,fade=0.25,brake=6.65,rgb={111,163,255}},
+ {id='p6',name='P6 piste',make='InMotive',asset='v3_mr_p6',limit=108,launch=6.65,accel=5.30,fade=0.16,brake=7.15,rgb={255,155,72}},
  }
+-- One continuous drive curve per wheel. Speed (not frame count or pose)
+-- blends the launch into the running torque; the city limiter only caps it.
+do
+ local function pull(f,v)
+  local x=math.min(v/6,1)
+  return (f.launch+(f.accel-f.launch)*x*x*(3-2*x))*(1-f.fade*(v*f.inv)^2)
+ end
+ for _,f in ipairs(fleet) do
+  f.pull=pull;f.inv=3.6/f.limit
+  -- Flat 0-20 estimate, full power. Integrate once, never on a HUD frame.
+  local dv=20/3.6/32;local sec=0
+  for j=1,32 do sec+=dv/pull(f,(j-.5)*dv) end
+  f.sprint=sec;f.preview=string.format('0-20  ~%.2f s',sec)
+ end
+end
 local function preference()
  if vise.storage and vise.storage.get then
   local ok,id=pcall(vise.storage.get,'garage_id')
@@ -480,7 +495,7 @@ local function inspectContact(c,stage)
   local vx,vy=call('ENTITY::GET_ENTITY_VELOCITY','h,i32->v3',q,-1)
   local x,y=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',q,true)
   if c.ped then log('chute bilan demande='..tostring(c.fall)..' active='..tostring(c.loose or call('PED::IS_PED_RAGDOLL','h->b',q))) end
-  log(string.format('impact %s %.2f -> %.2f m/s, deplacement %.2f m, corrections=%d',c.kind,c.flow,c.fx*vx+c.fy*vy,(x-c.x)*c.fx+(y-c.y)*c.fy,c.writes))
+  log(string.format('impact %s %.2f -> %.2f m/s, deplacement %.2f m, corrections=%d impulsions=%d',c.kind,c.flow,c.fx*vx+c.fy*vy,(x-c.x)*c.fx+(y-c.y)*c.fy,c.writes,c.pulses or 0))
  end
  log(string.format('contact %s %s visible=%s ecran=%s alpha=%d',c.kind,stage,tostring(vis),tostring(screen),alpha))
 end
@@ -756,7 +771,7 @@ local function followContact(r,p,canRetry)
   if c.ped then r.bumper=nil else lostCar(r,c,why) end
   return
  end
- if c.lost then c.lost=nil;c.untilTime=0;r.freeStep=0;log('trafic recontrole') end
+ if c.lost then c.lost=nil;c.expired=true;c.untilTime=0;r.freeStep=0;log('trafic recontrole') end
  local x,y,z=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',c.q,true)
  local dx,dy=x-c.x,y-c.y
  if not (math.abs(dx)<60 and math.abs(dy)<60 and math.abs(z-c.z)<12) then
@@ -764,6 +779,7 @@ local function followContact(r,p,canRetry)
   r.bumper=nil;return
  end
  local advance=dx*c.fx+dy*c.fy
+ c.advance=advance;c.dx=dx;c.dy=dy;c.dz=z-c.z
  local fx,fy=-math.sin(r.h),math.cos(r.h)
  local ax,ay=c.hx+dx-r.x,c.hy+dy-r.y
  local gap=ax*fx+ay*fy
@@ -789,6 +805,7 @@ local function followContact(r,p,canRetry)
   c.next=r.time+.025
   if not canBump(r,p,{q=c.q,kind=c.kind,x=c.hx+dx,y=c.hy+dy}) then c.untilTime=0;c.watch=0;return end
   local vx,vy,vz=call('ENTITY::GET_ENTITY_VELOCITY','h,i32->v3',c.q,-1)
+  if not c.ped and vx*vx+vy*vy<.65^2 then c.untilTime=0;return end
   launch(c,vx,vy,vz)
  end
 end
@@ -858,6 +875,36 @@ local function yieldTo(r,hit,along,side)
  r.nearby=hit.tracked or {q=q,kind=hit.kind,t=r.time,h=r.h,x=x,y=y,z=z,hx=hit.x,hy=hit.y,guard=true,model=call('ENTITY::GET_ENTITY_MODEL','h->u64',q)}
  return true
 end
+-- Parked/creeping traffic: do not activate physics or assign a velocity.
+-- Space comes from the actual panel, never from a successful force call.
+local function freeCar(q)
+ return call('ENTITY::DOES_ENTITY_HAVE_PHYSICS','h->b',q)==true and call('ENTITY::_IS_ENTITY_FROZEN','h->b',q)==false
+end
+local function nudge(c,force,side)
+ call('ENTITY::APPLY_FORCE_TO_ENTITY','h,i32,v3,v3,i32,b,b,b,b,b->',c.q,1,
+  c.fx*force+c.fy*side,c.fy*force-c.fx*side,0,0,0,0,0,false,true,true,false,true)
+ c.pulses+=1
+end
+local function pressure(r,c,hit,along,side,flow,fx,fy)
+ -- canBump already rechecked the actor and followContact checked the model.
+ if not r.pressProp or hit.tracked or hit.flank or r.flight or r.safety or r.stepMs>150 or c.lost or c.expired
+  or along<.04 or along>.98 or math.abs(side)>=laneWidth('vehicule') or fx*c.fx+fy*c.fy<.94 then return end
+ if r.time<c.pressAt or flow>.56 or flow>=speed then return end
+ if r.time<c.again and (c.pulses>=4 or r.time>c.pressEnd) then return end
+ local progress=c.advance or 0
+ local dx,dy=c.dx or 0,c.dy or 0
+ if not (c.dz and math.abs(c.dz)<.45 and math.abs(dx*c.fy-dy*c.fx)<.54 and progress>-.44) then return end
+ -- One bounded burst per physical contact. A resisted car cannot receive
+ -- endless force. Re-arm on a real new approach or a deliberate new press.
+ if r.time>=c.again and (c.released or (progress>=.30 and (r.x-c.rx)*c.fx+(r.y-c.ry)*c.fy>=.26)) then
+  return true
+ end
+ if c.pulses>=4 or r.time>c.pressEnd or progress>=.30 or not freeCar(c.q) then return end
+ local force=math.clamp(math.min(3.1,c.goal)+.24*c.pulses-math.max(0,flow)-1.4*math.max(0,progress),1.25,3.4)
+ c.pressAt=r.time+.16
+ nudge(c,force,0)
+ log(string.format('appui suivi %d/4 d=%.2f avance=%.2f flux=%.2f force=%.2f',c.pulses,along,progress,flow,force))
+end
 bump=function(r,p,hit)
  local q=hit.q
  local fx,fy=-math.sin(r.h),math.cos(r.h)
@@ -896,16 +943,29 @@ bump=function(r,p,hit)
   return true
  end
  local closing=math.min(speed+5,speed-flow)
- if closing<=.15 then return true end
- if r.bumper and r.bumper.q==q and (ped or parked or r.bumper.parked or r.time<r.bumper.again) then
+ -- A closing car contact is enough, even on the first sweep from rest.
+ -- Keep the pedestrian threshold and do not shove departing traffic.
+ local c0=r.bumper
+ if c0 and c0.q==q and c0.ped~=ped then return false,'type change' end
+ -- If our own nudge gets a stopped car rolling, NEVER escalate to a
+ -- traffic launch while that same bumper is still in our contact envelope.
+ if c0 and c0.q==q and not ped and (c0.parked or parked) then
+  local fresh=parked and pressure(r,c0,hit,along,side,flow,fx,fy)
+  if not fresh then
+   speed=math.min(speed,math.max(0,flow)+math.max(.55,speed*math.exp(-3*r.driveDt)))
+   return true
+  end
+ end
+ if closing<=0 or (ped and (closing<=.15 or speed<.48)) then return true end
+ if c0 and c0.q==q and (ped or r.time<c0.again) then
   speed=math.min(speed,math.max(0,flow)+math.max(.55,speed*math.exp(-3*r.driveDt)))
   return true
  end
- if speed<.48 then return true end
- local push=if ped then math.clamp(1+.55*closing,1.3,10.5) elseif parked then math.clamp(1+.16*closing,1.1,2.4) else math.clamp(1+.32*closing,1.1,4.2)
+ if not ped and not freeCar(q) then return false,'vehicule sans physique ou gele' end
+ local push=if ped then math.clamp(1+.55*closing,1.3,10.5) elseif parked then math.clamp(1.85+.17*closing,1.85,3.1) else math.clamp(1+.32*closing,1.1,4.2)
  local lateral=math.clamp(side*2.7,-.85,.85)
  if math.abs(lateral)<.12 then lateral=0 end
- local across=push*lateral*(if ped then .8 else .38)
+ local across=push*lateral*(if ped then .8 elseif parked then .30 else .38)
  local up=if ped then math.min(2.35,.17*push+.22) else 0
  local x,y,z=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',q,true)
  local goal=if ped then math.clamp(2+speed*.71+closing*.14,3,18) else math.clamp(2+speed*.58+closing*.21,3,18)
@@ -913,9 +973,13 @@ bump=function(r,p,hit)
  -- Limit the change against the car's original motion. Do not turn
  -- fast oncoming traffic around to match a ground-relative target.
  if parked then goal=push elseif not ped then goal=math.min(goal,flow+12) end
- local c={q=q,kind=hit.kind,check=r.time+(if ped then .86 else .40),flow=flow,fx=fx,fy=fy,x=x,y=y,z=z,ped=ped,
+ local c={q=q,kind=hit.kind,check=r.time+(if ped then .86 else .82),flow=flow,fx=fx,fy=fy,x=x,y=y,z=z,ped=ped,
   hx=hit.x,hy=hit.y,goal=goal,across=across,parked=parked,margin=margin,up=if ped then math.clamp(1.45+.19*closing,2,4.9) else 0,
   writes=0,watch=r.time+.70,loose=ped and call('PED::IS_PED_RAGDOLL','h->b',q),model=call('ENTITY::GET_ENTITY_MODEL','h->u64',q),again=r.time+.88,next=r.time+.025,untilTime=r.time+(if ped then .22 else .17)}
+ if not ped then
+  c.rx=r.x;c.ry=r.y;c.pulses=0;c.pressAt=r.time+.145;c.pressEnd=r.time+.76
+  if not parked then c.pressAt=r.time+.22 end
+ end
  observe(r,c)
  if ped then
   if closing>=1.15 then
@@ -924,17 +988,18 @@ bump=function(r,p,hit)
   end
   log(string.format('chute pieton relax=%s ecart=%.2f',c.fall or 'lent',side))
  elseif not parked then call('PHYSICS::ACTIVATE_PHYSICS','h->',q) end
- if not ped or c.loose then
+ if parked then
+  c.untilTime=0;nudge(c,push,across)
+ elseif not ped or c.loose then
   call('ENTITY::APPLY_FORCE_TO_ENTITY','h,i32,v3,v3,i32,b,b,b,b,b->',q,1,
     fx*push+fy*across,fy*push-fx*across,up,0,0,0,0,false,true,true,false,true)
-  -- Parked cars: one small horizontal impulse only. No wake, velocity
-  -- assignment, escalation, or repeat while waiting against the same car.
-  if parked then c.untilTime=0 else launch(c,vx,vy,vz) end
+  c.pulses=1
+  launch(c,vx,vy,vz)
  end
  r.bumper=c
  local before=speed
  speed=math.min(speed,math.max(0,flow)+speed*(if ped then .80 else .51))
- log(string.format('%s %s d=%.2f cible=%.1f m/s %.1f -> %.1f km/h',if parked then 'appui stationne' elseif ped and not c.loose then 'attente' else 'projection',hit.kind,along,goal,before*3.6,speed*3.6))
+ log(string.format('%s %s d=%.2f %s=%.2f %.1f -> %.1f km/h',if parked then 'appui stationne' elseif ped and not c.loose then 'attente' else 'projection',hit.kind,along,if parked then 'force' else 'cible_m/s',goal,before*3.6,speed*3.6))
  return true
 end
 end -- bump helpers
@@ -1154,6 +1219,22 @@ local function groundRetry(r,b,probe)
  if not landed and (math.abs(z-floor)>.085 or math.abs(floor-r.z)>.19) then return false end
  return profileAt(x,y,floor,b.h)~=nil
 end
+-- GET_SHAPE_TEST_RESULT writes into these buffers synchronously. Pending
+-- batches return before issuance; no pending slot is shared with a new pass.
+local function capsule(r,list,id,level,held,traffic)
+ if not id or id==0 or id==-1 then list.invalid=true;return end
+ local slots=r.slots
+ if not slots then slots={};r.slots=slots end
+ local p=slots[level]
+ if not p then
+  p={level=level,hit=buffer.create(16),pos=buffer.create(16),norm=buffer.create(16),entity=buffer.create(16)}
+  slots[level]=p
+ else
+  buffer.fill(p.hit,0,0);buffer.fill(p.pos,0,0);buffer.fill(p.norm,0,0);buffer.fill(p.entity,0,0)
+ end
+ p.id=id;p.done=false;p.held=held;p.traffic=traffic
+ table.insert(list,p)
+end
 clearPath=function(r,p,want)
  r.freeStep=nil;r.lostStop=false
  local held=if want or r.probes then heldWeapon(r,p) else nil
@@ -1278,9 +1359,7 @@ clearPath=function(r,p,want)
    elseif i>=3 then start,finish=math.max(reach,1.08),start end
    local ignore=if i==3 or i==6 then held elseif i>=4 then extra else p
    local id=call('SHAPETEST::START_SHAPE_TEST_CAPSULE','v3,v3,f32,i32,h,i32->i32',r.x+fx*start,r.y+fy*start,z+start*slope,r.x+fx*finish,r.y+fy*finish,z+finish*slope,.32,31,ignore,7)
-   if id and id~=0 and id~=-1 then
-    table.insert(nextBatch,{id=id,held=if i~=3 and i~=6 then held else nil,level=if i==6 then 7 else i,hit=buffer.create(16),pos=buffer.create(16),norm=buffer.create(16),entity=buffer.create(16)})
-   else nextBatch.invalid=true end
+   capsule(r,nextBatch,id,if i==6 then 7 else i,if i~=3 and i~=6 then held else nil,nil)
   end
   -- Extra traffic channel: a rifle, ankle or a rising bank may be the
   -- first result of both mixed capsules. Start close to the nose and cover
@@ -1289,9 +1368,7 @@ clearPath=function(r,p,want)
   local high=r.z+.79
   local traffic=call('SHAPETEST::START_SHAPE_TEST_CAPSULE','v3,v3,f32,i32,h,i32->i32',
    r.x+fx*.09,r.y+fy*.09,high+.09*slope,r.x+fx*horizon,r.y+fy*horizon,high+horizon*slope,.39,2,p,7)
-  if traffic and traffic~=0 and traffic~=-1 then
-   table.insert(nextBatch,{id=traffic,level=6,traffic=horizon,hit=buffer.create(16),pos=buffer.create(16),norm=buffer.create(16),entity=buffer.create(16)})
-  else nextBatch.invalid=true end
+  capsule(r,nextBatch,traffic,6,nil,horizon)
   if nextBatch.invalid then
    if r.time>=(r.probeNote or 0) then log('sonde indisponible - frein');r.probeNote=r.time+3 end
    blocked=true
@@ -1325,6 +1402,7 @@ clearPath=function(r,p,want)
    if ok then batch.mobile=surface else blocked=true end
   end
   if clear and not blocked and not r.lostStop and batch.mobile then
+   batch.mobile.flank=batch.flank
    local ok,allowed,why=pcall(bump,r,p,batch.mobile)
    if not ok or not allowed then
     if not ok then log('poussee refusee : '..tostring(allowed)) end
@@ -1758,7 +1836,7 @@ local function dial(r) -- always pixel coordinates, colours normalized per SDK
  if r.choice then
   text(15,33,tostring(f.limit),47,c,2)
   text(248,41,'MAX   KM/H',14,muted,1,2)
-  text(248,62,if r.pending then 'CHARGEMENT' else 'SELECTION',13,c,2,2)
+  text(248,62,if r.pending then 'CHARGEMENT' else f.preview,13,c,2,2)
   rect(15,94,234,5,muted,54,2)
   rect(15,94,math.max(1,234*math.clamp((r.time-r.pickAt)/1.15,0,1)),5,c,255,2)
   text(15,109,'1/3 : choix   ·   Rouler pour annuler',13,light)
@@ -2487,6 +2565,9 @@ local function tick()
  end
  if not gas then r.safety=false end
  r.pressProp=gas and not brake
+ if r.bumper and not r.bumper.ped and not r.pressProp then
+  r.bumper.pressEnd=0;r.bumper.released=true
+ end
  if not gas and r.touchProp then r.touchProp=nil end
  if r.checked and not r.saved then
   if r.index~=preference() then remember(r.index) end
@@ -2522,9 +2603,7 @@ local function tick()
  -- above its cap limit angular rate by lateral acceleration instead.
  local f=r.profile;local cap=(if r.city then 25 else f.limit)/3.6
  local prior=speed
- local torque=f.accel*(1-.26*(speed/cap)^2)
- if f.id=='mr01' then torque=f.accel end
- local accel=if brake then -f.brake*math.max(.45,power) elseif not gas then -1.2-.001*speed*speed elseif speed>power*cap+.03 then -2.2 elseif r.push<.24 then 4.1*power else torque*power
+ local accel=if brake then -f.brake*math.max(.45,power) elseif not gas then -1.2-.001*speed*speed elseif speed>power*cap+.03 then -2.2 else f.pull(f,speed)*power
  local turn=if speed<=25/3.6 then 2.2-.15*speed else 8.04/speed
  r.h+=dt*steer*turn*(if r.flight then .16 elseif focused then .65 else 1)
  if r.flight then accel=-.38 end
@@ -2586,4 +2665,4 @@ local function tick()
 end
 vise.on_tick(function() local ok,e=pcall(tick);if not ok then pcall(stop,tostring(e)) end end)
 vise.on_unload(stop)
-log('0.9.16 | One Wheel. No Rules. | portes | objets | prise | idle | equilibre | Tab/LB/* armes | relax | approche | reception | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
+log('1.0.0-rc.1 | One Wheel. No Rules. | TEST | 12 departs | poussee | portes | objets | prise | idle | equilibre | Tab/LB/* armes | relax | approche | reception | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')

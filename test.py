@@ -190,6 +190,8 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
  if p==passer or p==car then
   if n=='ENTITY::IS_ENTITY_ATTACHED' then return scene.linked or false end
   if n=='ENTITY::IS_ENTITY_DEAD' then return scene.dead or false end
+  if n=='ENTITY::DOES_ENTITY_HAVE_PHYSICS' then assert(s=='h->b' and p==car);return not scene.noBody end
+  if n=='ENTITY::_IS_ENTITY_FROZEN' then assert(s=='h->b' and p==car);return scene.iced or false end
   if n=='PED::_REQUEST_RAGDOLL_FOR_PED' then
    assert(p==passer and s=='h,buf->b' and buffer.len(a)==128 and buffer.readu32(a,0)==0x4349E22B)
    local lo,hi=buffer.readi32(a,4),buffer.readi32(a,8)
@@ -593,7 +595,7 @@ do
  end
  assert(not next(display()));mounted();assert(ride.canPick and ride.showMeter)
  assert(display()['0'] and display()['MAX  25']);print('PASS HUD only while riding, zero at rest')
- go({NUMPAD1=true},2);assert(ride.choice==#fleet and display()['108'])
+ go({NUMPAD1=true},2);assert(ride.choice==#fleet and display()['108'] and display()[fleet[ride.choice].preview])
  go({NUMPAD8=true},2);assert(not ride.choice and ride.index==1);leave()
  mounted();go({NUMPAD3=true},18);assert(ride.choice==2)
  go({},36);assert(ride and ride.checked and ride.index==2 and ride.profile.id=='v8s' and fixture.stored=='v8s' and model=='v3_mr_v8s' and prop.model==model)
@@ -729,6 +731,110 @@ do
  selected=1
 end
 
+-- RC1: instrument actual drive input and measured bumper positions, not just commands.
+do
+ local save={x,y,h,selected,fixture.px,fixture.py};h=0
+ local seen,eta={},{}
+ for i,f in ipairs(fleet) do
+  assert(not seen[f.launch] and not eta[f.preview] and f.sprint>0)
+  seen[f.launch]=true;eta[f.preview]=true
+  for _,dt in ipairs({16,33,50,80}) do
+   selected=i;mounted();fixture.dt=dt
+   local sec=0;local first=nil;local slots=ride.slots
+   while speed<20/3.6 and sec<5 do
+    local before=speed;go({Z=true},1);sec+=dt/1000
+    slots=slots or ride.slots;assert(speed>before and ride.slots==slots);first=first or speed
+   end
+   assert(math.abs(first-f.launch*dt/1000)<.00001,'launch '..f.id..' '..first)
+   assert(math.abs(sec-f.sprint)<.014+1.15*dt/1000,'0-20 '..f.id..' '..sec..' '..f.sprint)
+   if dt==33 then print('SPRINT',f.id,f.preview,sec) end
+   local a,b=slots[1].hit,slots[6].entity
+   go({S=true},math.ceil(2100/dt));assert(speed==0 and a==slots[1].hit and slots[6].entity==b)
+   fixture.dt=nil;leave();print('PASS RC1 drive and reused probes',f.id,dt)
+  end
+ end
+ local function setup(dt,idx,gap,side)
+  x,y,fixture.px,fixture.py=20,5,20,5;h=0;selected=idx;mounted();fixture.dt=dt
+  scene.target={q=car,x=x+side,y=y+gap};scene.hitZ=.75;scene.flow=0;scene.both=true;scene.backupHit=true
+  scene.thrust=nil;scene.wake=nil;scene.kicks=0;scene.launch=nil
+  return impacts,y
+ end
+ local function close()
+  fixture.dt=nil;scene.hitZ=nil;scene.target=nil;scene.flow=nil;scene.both=nil;scene.backupHit=nil;scene.noEcho=nil
+  scene.thrust=nil;scene.kicks=nil;scene.hidden=nil;scene.reuse=nil;scene.gone=nil;protected=false;scene.trafficWait=nil
+  scene.linked=nil;scene.dead=nil;scene.iced=nil;scene.noBody=nil;scene.real=nil;leave()
+ end
+ for _,dt in ipairs({16,33,50,80}) do
+  for _,idx in ipairs({1,2,12}) do
+   for _,keys in ipairs({{Z=true},{LY=.33},{Z=true,RMB=true,scoped=true}}) do
+    local n,origin=setup(dt,idx,.86,.08)
+    for j=1,3 do go(keys,1);if scene.thrust then break end end
+    assert(impacts==n+1 and scene.thrust and scene.thrust.z==0 and scene.thrust.y>=1.85,'first crawl '..dt..' '..idx..' '..speed)
+    local last=t;local events=impacts
+    for j=1,math.ceil(1800/dt) do
+     go(keys,1)
+     if impacts>events then
+      assert(impacts==events+1 and t-last>=140 and scene.thrust.z==0 and scene.thrust.y<=3.4 and scene.thrust.x==0)
+      last=t;events=impacts
+     end
+     assert(y>=origin and scene.target.y-y>=.839 and not scene.wake and scene.kicks==0 and not ride.safety)
+    end
+    assert(impacts==n+4,'count '..(impacts-n)..' '..dt);close()
+    print('PASS RC1 4 bounded pulses from rest',dt,idx,if keys.LY then 'pad' elseif keys.RMB then 'armed' else 'key')
+   end
+  end
+  for _,mode in ipairs({'oncoming','catches','rolls','stops','exits','still','frozen','mission'}) do
+   local n,origin=setup(dt,2,.63,.03)
+   if mode=='oncoming' or mode=='frozen' or mode=='mission' then scene.flow=-1.25 end
+   if mode=='frozen' then scene.iced=true elseif mode=='mission' then protected=true end
+   if mode=='catches' or mode=='stops' then
+    local target=scene.target;scene.target=nil;scene.backupHit=nil;go({Z=true},math.ceil(610/dt))
+    scene.target=target;scene.backupHit=true;target.y=y+.68;scene.flow=.67
+   end
+   go({Z=true},2)
+   if mode=='frozen' or mode=='mission' then assert(impacts==n and not scene.wake and scene.kicks==0)
+   elseif mode=='rolls' or mode=='exits' or mode=='still' then
+    assert(impacts==n+1 and not scene.wake)
+    if mode=='rolls' then scene.flow=.70;go({Z=true},math.ceil(1700/dt));assert(impacts==n+1)
+    elseif mode=='exits' then scene.target.x+=2;scene.backupHit=nil;scene.noEcho=true;go({Z=true},math.ceil(740/dt));assert(y>origin+.12 and impacts==n+1)
+    else
+     scene.target.y+=.71;scene.flow=1.2;go({Z=true},math.ceil(200/dt));scene.flow=0
+     go({Z=true},math.ceil(2600/dt));assert(impacts==n+5 and y>origin+.46 and scene.target.y-y>.839)
+    end
+    assert(not scene.wake and scene.kicks==0)
+   else
+    assert(impacts==n+1 and scene.wake and scene.kicks>=1 and scene.launch.y>0)
+    if mode=='stops' then
+     local writes=scene.kicks;scene.flow=0;go({Z=true},math.ceil(1100/dt));assert(scene.kicks==writes and impacts==n+4)
+    end
+   end
+   close();print('PASS RC1 traffic at low rider speed',mode,dt)
+  end
+  for _,mode in ipairs({'coast','brake','pending','missing','hidden','model','gone','mission','attached','frozen','dead','body','wall','pullsAway','advanced','rearm','creeps','refused'}) do
+   local n,origin=setup(dt,12,.84,-.12)
+   if mode=='refused' then scene.iced=true;go({Z=true},2);assert(not scene.thrust and impacts==n and ride.safety);close();print('PASS RC1 frozen car',dt);continue end
+   go({Z=true},2);assert(impacts==n+1 and scene.thrust.x<0)
+   local keys={Z=true}
+   if mode=='coast' or mode=='rearm' then keys={} elseif mode=='brake' then keys={S=true}
+   elseif mode=='pending' then scene.trafficWait=true
+   elseif mode=='missing' then scene.noEcho=true;scene.backupHit=nil
+   elseif mode=='hidden' then scene.hidden=true elseif mode=='gone' then scene.gone=true
+   elseif mode=='model' then scene.reuse=true elseif mode=='mission' then protected=true
+   elseif mode=='attached' then scene.linked=true elseif mode=='frozen' then scene.iced=true
+   elseif mode=='dead' then scene.dead=true elseif mode=='body' then scene.noBody=true
+   elseif mode=='wall' then scene.real=true;scene.both=nil elseif mode=='pullsAway' then scene.flow=3.1
+   elseif mode=='advanced' then scene.target.y+=.31;scene.flow=1.1
+   elseif mode=='creeps' then scene.target.y+=.05;scene.flow=.11 end
+   go(keys,math.ceil(1100/dt))
+   if mode=='creeps' then assert(impacts==n+4 and y<=origin+.051 and y>origin)
+   elseif mode=='advanced' then assert(impacts==n+1 and y<=origin+.311 and y>origin)
+   else assert(impacts==n+1 and y<=origin+.001,'suppression '..mode..' '..dt..' '..(impacts-n)..' '..(y-origin)) end
+   if mode=='rearm' then go({Z=true},3);assert(impacts==n+2) end
+   assert(not scene.wake and scene.kicks==0);close();print('PASS RC1 contact guard',mode,dt)
+  end
+ end
+ x,y,h,selected,fixture.px,fixture.py=table.unpack(save)
+end
 -- 0916: reproduce measured high left hand, guard the base and test contacts.
 do
  local orig,prevHeading=selected,h;selected=12;h=0
@@ -1049,7 +1155,7 @@ do
    assert(along>1 and along<=10.5 and force.x*math.cos(h)+force.y*math.sin(h)>0)
    if e==car then assert(force.z==0 and along<=6.6 and speed<v*.6) else assert(force.z>0 and force.z<=2.35 and speed>v*.7) end
    go({Z=true},10);local gap=-(scene.target.x-x)*math.sin(h)+(scene.target.y-y)*math.cos(h)
-   assert(impacts==i+1 and scene.writes==w and gap>=.539 and not ride.safety and ride.kmh==0)
+   assert(impacts==i+(if e==car then 3 else 1) and scene.writes==w and gap>=.539 and not ride.safety and ride.kmh==0)
    scene.target.x+=5;scene.noEcho=true;scene.both=nil;go({Z=true},70);scene.noEcho=nil;scene.target=nil;assert(speed>=v and ride.kmh>0 and ride.checked);leave()
    print('PASS 097 impulse, heading, spacing, cooldown, auto-resume',if e==car then 'car' else 'ped',angle)
   end
@@ -1348,7 +1454,7 @@ do
    assert(scene.kicks==1 and scene.target.y-y>=.539 and not ride.safety)
   elseif mode=='conflict' then
    assert(scene.thrust);scene.real=true;go({Z=true},1);assert(ride.safety and ride.history and #ride.history>0)
-   scene.real=nil;go({Z=true},17);assert(#ride.history==0)
+   scene.real=nil;go({Z=true},27);assert(#ride.history==0) -- .82 s displacement readback
   else
    local stopped=y;local writes=scene.kicks
    scene.noEcho=true;scene.gone=mode~='hidden' and mode~='change';scene.hidden=mode=='hidden';scene.reuse=mode=='change'
@@ -1381,8 +1487,9 @@ do
     go({Z=true},1);assert(y>memory and not ride.safety and ride.nearby.lost and not scene.thrust)
     if mode=='newEcho' then scene.gone=nil;scene.backupHit=true end
    end
+   local firstThrust=nil
    for j=1,math.ceil(1550/dt) do
-    go({Z=true},1)
+    go({Z=true},1);firstThrust=firstThrust or scene.thrust
     if mode=='lost' and ride.safety then break end
     assert(not ride.safety,mode..' safety '..dt..' gap='..(scene.target.y-y))
     if mode=='leaves' and j>1 then break end
@@ -1399,10 +1506,11 @@ do
    elseif mode=='lost' then
     assert(ride.safety and gap>=1.07 and gap<1.4 and not scene.thrust and not scene.wake and scene.kicks==0,'lost gap '..gap)
    elseif stationary or mode=='newEcho' then
-    assert(impacts==i+1 and not scene.wake and scene.kicks==0 and not scene.launch and scene.thrust.y<=2.4 and scene.thrust.z==0)
-    if mode=='pinned' then assert(scene.thrust.x<0 and math.abs(scene.thrust.x)<1) end
+    local count=if stationary then 4 else 1
+    assert(impacts==i+count and not scene.wake and scene.kicks==0 and not scene.launch and firstThrust.y>=1.85 and firstThrust.y<=3.1 and scene.thrust.y<=3.4 and scene.thrust.z==0)
+    if mode=='pinned' then assert(firstThrust.x<0 and math.abs(firstThrust.x)<1 and scene.thrust.x==0) end
     assert(gap>=.839 and gap<.96 and ride.bumper.parked and speed<before*.5,'parked '..gap)
-    scene.flow=4;scene.backupHit=nil;go({Z=true},6);assert(impacts==i+1 and gap-(scene.target.y-y)<.002)
+    scene.flow=4;scene.backupHit=nil;go({Z=true},6);assert(impacts==i+count and gap-(scene.target.y-y)<.002)
     scene.target.y+=2;go({Z=true},math.ceil(800/dt));assert(y>origin+3.45 and scene.target.y-y>=.839)
    else
     assert(impacts==i+1 and scene.kicks==1 and scene.launch.y<=12.01 and gap>=.619)
