@@ -9,8 +9,10 @@ local tick,unload,wall,busy,count=nil,nil,false,0,0
 local function require(n) return {new=function() return {asked={},leftover={},hold=function(self,o) self.obj=o end,target=function() return {},{} end,clock=0,next_spawn=0,stage='none',call=function(self,what,sig,hash) assert(hash==self.model and hash==self.models[1] and self.model_i==1);count+=1;return true,if count<=busy then 0 else 1 end,update=function(self,dt,want) self.clock+=dt;if want and self.clock>=self.next_spawn then local _,q=self:call('VISE::_CREATE_OBJECT','u64,v3,b->i32',self.model,1,2,3,false);if q==1 then self:take(77) end end end,remove=function(self) self.obj=nil;self.stage='none' end} end} end
 local valid=true
 local fixture={dict='v3_mr01_rider071',plays={},owned=false,clip=nil,delay=0,stops=0}
-local ids={'skel_l_foot','skel_l_thigh','skel_l_calf','skel_r_foot','skel_r_thigh','skel_r_calf','skel_l_hand','skel_r_hand'}
+local ids={'skel_l_foot','skel_l_thigh','skel_l_calf','skel_r_foot','skel_r_thigh','skel_r_calf','skel_l_hand','skel_r_hand','skel_spine0','skel_spine1','skel_l_upperarm','skel_r_upperarm'}
 local function mockBone(i)
+ if i==9 or i==10 then return 0,0,fixture.z+(if i==9 then .07 else .18) end
+ if i==11 or i==12 then return if i==11 then -.19 else .19,0,fixture.z+.465 end
  if fixture.batch and (i==7 or i==8) and not fixture.bad then return if i==7 then -.046 else .046,.37,fixture.z+.48 end
  if i==7 or i==8 then
   local sign=if i==7 then -1 else 1
@@ -82,6 +84,21 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
  end,draw_line=function(s,t) fixture.dot={s,t} end},joaat=function(n) return table.find(ids,n) or n end,anim={
  pose={is_available=function() return not fixture.noAPI end,
  set_many=function(p,rows,o)
+  if o.additive then
+   assert(p==player and #p==16 and o.ttl==180 and o.weight==1 and attached and fixture.dict=='v3_mr01_rider079')
+   if fixture.brokenAxis then assert(not rows.skel_spine0 and not rows.skel_spine1)
+   else assert(rows.skel_spine0 and rows.skel_spine1) end
+   assert(not fixture.batch and rows.skel_l_upperarm and rows.skel_l_forearm and rows.skel_r_upperarm and rows.skel_r_forearm)
+   local n=0
+   for _,v in pairs(rows) do
+    n+=1;local u=v.rot
+    assert(not v.pos and not v.scale and math.abs(u.x^2+u.y^2+u.z^2+u.w^2-1)<.00001 and u.w>.98)
+   end
+   assert(n==(if fixture.brokenAxis then 4 else 6))
+   if fixture.balanceRefuse then return false,'refused' end
+   fixture.bal=rows;return true
+  end
+  assert(not fixture.bal)
   assert(p==player and #p==16 and o.ttl==180 and not o.additive and o.weight==1 and not locked and render)
   assert(not rows.skel_l_upperarm and not rows.skel_l_forearm and rows.skel_r_hand and rows.skel_r_upperarm and rows.skel_r_forearm and fixture.dict=='v3_mr01_rider079' and attached)
   local n=0
@@ -93,7 +110,10 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
   if fixture.fkRefuse then return false,'not_found' end
   fixture.batch=rows;return true
  end,
- clear_all=function() fixture.batch=nil;return true end},
+ clear_all=function()
+  if fixture.blockClear then return false end
+  fixture.batch=nil;fixture.bal=nil;return true
+ end},
  dict_exists=function(d) return not refuse and (d=='v3_mr01_rider071' or (fixture.addon and d=='v3_mr01_rider079')) end,
  request_dict=function(d) if fixture.owned then assert(not fixture.alt and d=='v3_mr01_rider071' and d~=fixture.dict);fixture.alt=true;return true end;fixture.dict=d;fixture.owned=true;return true end,
  has_dict_loaded=function(d) fixture.delay-=1;return fixture.owned and fixture.delay<0 end,
@@ -246,6 +266,14 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
    assert(not attached and s=='h,v3->' and z==(fixture.vz or 0) and a*a+b*b<=49)
    fixture.vx,fixture.vy=a,b;fixture.motion+=1
   else assert(p==passer and b>0);impacts+=1 end
+ elseif n=='PED::GET_PED_BONE_COORDS' then
+  assert(p==player and s=='h,i32,v3->v3' and (a==9 or a==10))
+  fixture.readBasis=(fixture.readBasis or 0)+1
+  local ix,iy,iz=mockBone(a)
+  if fixture.brokenAxis then return ix,iy,iz end
+  -- Deliberately different, non-axis-aligned bones relative to the wheel.
+  if a==9 then return ix+out,iy+b,iz+z end
+  return ix+z,iy-b,iz+out
  elseif n=='ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME' then return a
  elseif n=='ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE' then return mockBone(a)
  elseif n=='ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS' then return a,b,z
@@ -492,7 +520,7 @@ local function mounted()
  go({},2);go({NUMPAD5=true},1);go({},18);assert(ride.checked and ride.validated and render and attached and fixture.owned)
 end
 local function leave()
- go({NUMPAD5=true},1);go({},2);assert(not rider and not attached and not fixture.owned and not fixture.alt and not fixture.batch and not render and not locked)
+ go({NUMPAD5=true},1);go({},2);assert(not rider and not attached and not fixture.owned and not fixture.alt and not fixture.bal and not fixture.batch and not render and not locked)
 end
 -- 095: instrument the shipped HUD rather than substitute the commanded speed.
 do
@@ -641,6 +669,76 @@ do
  assert(ride.pending);go({Z=true},2);assert(not ride.choice and not ride.pending and fixture.released=='v3_mr_aero' and ride.index==3);available=true;leave()
  print('PASS rolling during load releases only the preview model')
  selected=1
+end
+
+-- 0913: exercise the shipped controller, including local-to-wheel rotation
+-- signs, analog gain and the mutually exclusive absolute weapon batch.
+do
+ local saveH=h
+ local function body()
+  assert(ride and ride.balance and ride.balance.owned and fixture.bal and not fixture.batch,fixture.note)
+  local b=ride.balance
+  local a,d=fixture.bal.skel_spine0.rot,fixture.bal.skel_spine1.rot
+  -- x,y,z local -> z,x,y wheel (low), y,-x,z (high).
+  assert(math.abs(a.z*.4-d.y*.6)<.00012 and math.abs(a.x*.4+d.x*.6)<.00012)
+  assert(math.abs(a.y)<.0001 and math.abs(d.z)<.0001)
+  return b,a
+ end
+ for i,f in ipairs(fleet) do
+  selected=i;mounted();local b=body();local reads=fixture.readBasis
+  local z=fixture.bal.skel_l_upperarm.rot.z
+  local drift=0
+  for j=1,36 do go({Q=true},1);drift=math.max(drift,math.abs(z-fixture.bal.skel_l_upperarm.rot.z)) end
+  assert(b.bank==0 and b.pitch==0 and drift>.005)
+  go({Z=true},24);local _,front=body();assert(b.pitch>11 and front.z<-.053 and speed>0)
+  go({Z=true,Q=true},16);local _,left=body();assert(left.x<-.021 and b.bank>4.5)
+  assert(-fixture.bal.skel_r_upperarm.rot.y>fixture.bal.skel_l_upperarm.rot.y)
+  local bank=b.bank;go({Z=true,D=true},1);assert(b.bank<bank and b.bank>0)
+  go({Z=true,D=true},16);local _,right=body();assert(right.x>.025 and b.bank< -5)
+  assert(-fixture.bal.skel_r_upperarm.rot.y<fixture.bal.skel_l_upperarm.rot.y)
+  go({Z=true},145);body();assert(speed==f.limit/3.6 and b.pitch<3.1 and b.pitch>0 and math.abs(b.bank)<.01)
+  go({S=true},12);local _,back=body();assert(back.z>.05 and b.pitch< -10 and speed>0)
+  go({S=true},105);body();assert(speed==0 and ride.clip=='support' and ride.checked and math.abs(b.pitch)<.01)
+  assert(reads==fixture.readBasis);leave();print('PASS 0913 natural balance, both elbows, launch, left/right, cap, brake, ground',f.id)
+ end
+ selected=#fleet
+ for _,dt in ipairs({8,16,25,33,50,80}) do
+  mounted();fixture.dt=dt;go({LY=1},math.ceil(3000/dt));local b=body()
+  go({LX=-.565,LY=1},math.ceil(740/dt));assert(b.bank>3.64 and b.bank<3.76)
+  go({LX=.565,LY=1},math.ceil(740/dt));assert(b.bank< -3.64 and b.bank> -3.76)
+  go({LX=.12,LY=1},math.ceil(700/dt));assert(math.abs(b.bank)<.01)
+  go({LY=-.565},math.ceil(630/dt));assert(b.pitch< -5.6 and b.pitch> -5.8)
+  fixture.dt=nil;leave();print('PASS 0913 analog half lean, stick dead zone, partial braking',dt)
+ end
+ selected=1;mounted();go({Z=true,Q=true},30);body();local plays=#fixture.plays
+ go({Z=true,RMB=true},1);assert(not fixture.bal and fixture.batch and ride.armOwned and ride.checked)
+ go({Z=true},5);assert(not fixture.bal);go({Z=true},28);body();assert(#fixture.plays==plays)
+ for _,k in ipairs({{TAB=true},{R=true},{phone=true}}) do
+  go(k,1);assert(not fixture.bal and not fixture.batch);go({Z=true},115);body()
+ end
+ assert(#fixture.plays==plays);leave();print('PASS 0913 aim, reload, radial, phone and recovery without clip restart')
+ mounted();body();fixture.balanceRefuse=true;go({Z=true},2);assert(not fixture.bal and not ride.balance and not ride.armFault)
+ fixture.balanceRefuse=nil;go({Z=true},24);go({Z=true,RMB=true},4);assert(fixture.batch and speed>0);leave()
+ print('PASS 0913 rejected additive layer leaves propulsion and grip available')
+ fixture.noAPI=true;mounted();go({W=true},50);assert(not ride.balance and not fixture.bal and ride.checked and speed>0)
+ fixture.noAPI=nil;leave();print('PASS 0913 neutral fallback without pose API')
+ fixture.brokenAxis=true;mounted();go({Z=true,Q=true},50);assert(ride.checked and speed>0 and fixture.bal and not fixture.bal.skel_spine0)
+ go({Z=true,RMB=true},4);assert(fixture.batch and not fixture.bal);leave();fixture.brokenAxis=nil
+ print('PASS 0913 unsupported spine leaves reactive arms and aim available')
+ mounted();go({Z=true},50);body();fixture.bad='T';ride.sample=0;ride.wristAt=0;go({Z=true},1)
+ assert(ride and not ride.balance and not fixture.bal and not quarantine);fixture.bad=nil;go({Z=true},12)
+ assert(ride.checked and speed>0 and not quarantine);leave();print('PASS 0913 retry neutral wrists before blaming the clip')
+ mounted();go({Z=true},50);body();fixture.bad='cross';ride.sample=0;ride.wristAt=0;go({Z=true},12)
+ assert(not ride and quarantine and not fixture.bal);fixture.bad=nil;quarantine=false
+ print('PASS 0913 persistent bad wrists after retry still fail closed')
+ mounted();body();fixture.blockClear=true;go({RMB=true},1);assert(not fixture.batch and not ride.armOwned)
+ fixture.blockClear=nil;fixture.bal=nil -- simulate expiry on the native side
+ go({RMB=true},6);assert(fixture.batch and ride.armOwned);leave();print('PASS 0913 clear failure never mixes additive and absolute poses')
+ mounted();body();fixture.dt=201;go({},1);assert(not fixture.bal);fixture.dt=nil;go({},12);body()
+ go({NUMPAD3=true},1);assert(ride.choice and not fixture.bal);go({Z=true},12);body()
+ unload('reload');assert(not fixture.bal and not fixture.owned and not rider and not attached)
+ print('PASS 0913 hitch, preview and live unload release all balance rows')
+ selected=1;h=saveH
 end
 
 -- 097. The mock supplies the equipped spec on release. The mod must observe

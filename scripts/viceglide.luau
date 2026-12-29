@@ -1,4 +1,4 @@
--- ViceGlide 0.9.12 — Electric Unicycle Mod | VISE 1.2.0 | story mode only
+-- ViceGlide 0.9.13 — Electric Unicycle Mod | VISE 1.2.0 | story mode only
 -- ZQSD/WASD / LX,LY : conduite | Tab/L1/pave *, RMB/L2, LMB/R2, R/Cercle | Numpad 5 : monter / descendre | 8 : accelerer | 2 : freiner | 4 / 6 : tourner | 0 : vue | 1/3 : garage | decimal : limite ville
 local Body = require("body_prop")
 local function log(m) vise.log('ViceGlide: '..m) end
@@ -1231,12 +1231,18 @@ end
 -- No global pose clearing or blanket task cancellation (other mods share this ped).
 local anim,BASE,FIT=vise.anim,'v3_mr01_rider071','v3_mr01_rider079'
 local bypass,quarantine=false,false
--- 079 continuously owns the seat and left arm. Only the right chain is posed.
+local aimArms,clearArms
+local balance={}
+do
+-- In aim mode, 079 owns the seat and left arm. Only the right chain is posed.
 -- Generated from that skeleton by ride089/arm.py; rotations are xyzw.
 local rightRest={{{-0.09329825,0.62263315,0.03568530,0.77611207},{0.00000000,0.00000000,0.19080900,0.98162718}},{{-0.09070636,0.60958634,0.03615388,0.78668275},{0.00000000,0.00000000,0.23344536,0.97236992}}}
 local clavInv,upperBase,elbow,handBase={0.01727340,-0.02592919,0.09981770,0.99451784},{0.34052832,0.42291622,0.52665620,0.65407613},{0.00000000,0.00000000,0.23041097,0.97309341},{0.00000000,0.00000000,-0.12467473,0.99219767}
-local function clearArms(r)
- if r.armOwned then pcall(anim.pose.clear_all);r.armOwned=false end -- owner only, TTL on failure
+clearArms=function(r)
+ if r.armOwned then
+  local ok,done=pcall(anim.pose.clear_all);r.armOwned=false
+  if not ok or not done then r.balanceExpiry=r.time+.19 end
+ end
  r.raise=0;r.armAt=nil;r.aimPoint=nil;r.ray=nil;r.marker=nil;r.wristFix=nil;r.gunDir=nil;r.trackWeapon=nil;r.axisGap=nil;r.armYaw=nil;r.armPitch=nil
 end
 local function qm(a,b,t)
@@ -1252,6 +1258,131 @@ end
 local I={0,0,0,1}
 local function inv(q) return {-q[1],-q[2],-q[3],q[4]} end
 local function row(q) return {rot={x=q[1],y=q[2],z=q[3],w=q[4]}} end
+-- 0913: one additive, rotation-only layer above the pelvis. VISE 1.2
+-- post-multiplies local rotations and stores blend mode for the whole ped.
+-- Never mix these rows with the absolute weapon grip, even for one tick.
+do
+ local function dot(a,b) return a[1]*b[1]+a[2]*b[2]+a[3]*b[3] end
+ -- Resolve the wheel's right/forward axes in the animated bone, once on
+ -- verified neutral support. No assumption about spine roll, heading or scale.
+ local function frame(p,r,name)
+  local idx=bone(p,name)
+  local tag=vise.joaat(name);if tag>=2147483648 then tag-=4294967296 end
+  local function at(x,y,z)
+   local a,b,c=call('PED::GET_PED_BONE_COORDS','h,i32,v3->v3',p,tag,x,y,z)
+   return call('ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS','h,v3->v3',r.obj,a,b,c)
+  end
+  local x,y,z=at(0,0,0)
+  local origin=point(p,r,idx)
+  assert(math.abs(x-origin[1])+math.abs(y-origin[2])+math.abs(z-origin[3])<.045,'origine '..name)
+  local function axis(i,j,k)
+   local a,b,c=at(i,j,k);a-=x;b-=y;c-=z
+   local n=math.sqrt(a*a+b*b+c*c);assert(n>.21 and n<.65,'axe '..name)
+   return {a/n,b/n,c/n}
+  end
+  local i,j,k=axis(.5,0,0),axis(0,.5,0),axis(0,0,.5)
+  local cross={i[2]*j[3]-i[3]*j[2],i[3]*j[1]-i[1]*j[3],i[1]*j[2]-i[2]*j[1]}
+  assert(dot(cross,k)>.995 and math.abs(dot(i,j))<.025,'base '..name)
+  return {id=idx,i=i,j=j,k=k}
+ end
+ local function chest(p,r,b)
+  local base=point(p,r,b.low.id)
+  local l=point(p,r,b.left);local d=point(p,r,b.right)
+  local z=(d[3]+l[3])*.5-base[3]
+  assert(z>.14 and z<.72 and d[1]-l[1]>.19,'epaules')
+  return math.deg(math.atan2((d[2]+l[2])*.5-base[2],z)),math.deg(math.atan2(base[1]-(d[1]+l[1])*.5,z))
+ end
+ function balance.calibrate(p,r)
+  assert(anim.pose and anim.pose.is_available(),'API pose')
+  local b={pitch=0,bank=0,drive=0,curve=0,spread=0,fade=0,phase=0}
+  local ok,why=pcall(function()
+   b.low=frame(p,r,'skel_spine0');b.high=frame(p,r,'skel_spine1')
+   b.left=bone(p,'skel_l_upperarm');b.right=bone(p,'skel_r_upperarm')
+   b.forward,b.leftward=chest(p,r,b)
+  end)
+  if not ok then
+   -- Never guess a spine basis. The four arm axes already come from 079.
+   b.low=nil;b.high=nil;log('equilibre : bras seuls '..tostring(why))
+  else log('equilibre : repere 079 calibre') end
+  r.balance=b
+ end
+ function balance.clear(r)
+  local b=r.balance
+  if not b or not b.owned then return end
+  local ok,done=pcall(anim.pose.clear_all)
+  if not ok or not done then r.balanceExpiry=r.time+.19 end
+  b.owned=false;b.pitch=0;b.bank=0;b.drive=0;b.curve=0;b.spread=0;b.fade=0
+ end
+ function balance.disable(r,why)
+  balance.clear(r);r.balance=nil
+  log('equilibre : retour 079 '..tostring(why))
+ end
+ -- Small rotation vectors in degrees, converted to unit local quaternions.
+ local function rotation(x,y,z)
+  local n=math.sqrt(x*x+y*y+z*z)
+  if n<1e-6 then return row(I) end
+  local a=math.rad(n)*.5;local k=math.sin(a)/n
+  return row({x*k,y*k,z*k,math.cos(a)})
+ end
+ local function lean(f,pitch,bank,share)
+  local x,y=-pitch*share,-bank*share
+  return rotation(x*f.i[1]+y*f.i[2],x*f.j[1]+y*f.j[2],x*f.k[1]+y*f.k[2])
+ end
+ -- +X points down the arm in 079. Let the outside elbow open and come
+ -- forward, relax the inner arm, catch the body with both hands on braking.
+ local function arm(b,side,wave)
+  local load=math.abs(b.drive)
+  -- Combined braking and cornering already raise the outside shoulder;
+  -- keep the elbows more symmetric as longitudinal load increases.
+  local turn=side*b.curve*(1-.64*load)
+  local open=b.spread+2.9*turn+wave*1.35
+  local swing=-3*b.drive+4.4*turn+wave*2.7
+  local bend=1.6+2.6*load+2.4*math.abs(turn)+.8*turn+wave*2.25
+  return rotation(0,-side*open*b.fade,swing*b.fade),rotation(0,0,bend*b.fade)
+ end
+ function balance.apply(p,r,dt,prior,steer,turn,gas,brake,moved)
+  local b=r.balance
+  if not r.checked or not r.showMeter or not r.render or r.camGood==false or r.returning or r.choice or r.action or r.armOwned
+    or r.stepMs>150 or r.stepMs<=0 or r.time<(r.balanceExpiry or 0) then balance.clear(r);return end
+  -- Use this frame's speed change, not held throttle at the limiter or
+  -- readback jitter. A collision, pending probe or flight is not hard braking.
+  local v=(prior+speed)*.5
+  local roll=math.min(1,v/5)
+  local drive,curve=0,0
+  if moved and not r.flight then
+   local dv=(speed-prior)/dt
+   if gas and dv>0 then drive=math.min(1,dv/r.profile.accel)
+   elseif brake and dv<0 then drive=math.max(-1,dv/r.profile.brake) end
+   curve=steer*math.min(1,v*turn/8.04)
+  end
+  local cruise=if r.flight then 0 else math.min(1,v/12)
+  local pitch=if drive<0 then 11.5*drive else 3*cruise+(13-3*cruise)*drive
+  local function follow(a,target,rate) return a+(target-a)*(1-math.exp(-dt*rate)) end
+  b.pitch=follow(b.pitch,pitch,if brake then 10 else 7.8)
+  b.bank=follow(b.bank,7.5*curve,9)
+  b.drive=follow(b.drive,drive,6.2);b.curve=follow(b.curve,curve,6.6)
+  b.spread=follow(b.spread,1.4+2.2*roll+2.4*math.abs(drive)+3.6*math.abs(curve)+(if r.flight then 6 else 0),6)
+  b.phase+=dt*(1.55+.45*roll);b.fade=follow(b.fade,1,7)
+  local wave=math.sin(b.phase);local drift=math.sin(b.phase*1.71+.8)
+  local pitchOut=b.pitch+.38*wave*b.fade
+  local rows={}
+  if b.low then
+   rows.skel_spine0=lean(b.low,pitchOut,b.bank,.60)
+   rows.skel_spine1=lean(b.high,pitchOut,b.bank,.40)
+  end
+  rows.skel_l_upperarm,rows.skel_l_forearm=arm(b,-1,.72*wave+.38*drift)
+  rows.skel_r_upperarm,rows.skel_r_forearm=arm(b,1,.65*math.sin(b.phase+.8)-.46*drift)
+  local ok,why=anim.pose.set_many(p,rows,{weight=1,additive=true,ttl=180})
+  assert(ok,why or 'pose refusee');b.owned=true
+ end
+ -- Read the last rendered pose before refreshing it. A submitted FK batch
+ -- alone does not establish that the skeleton actually moved.
+ function balance.observe(p,r)
+  local b=r.balance;local pitch,bank=chest(p,r,b)
+  assert(math.abs(pitch-b.forward)<24 and math.abs(bank-b.leftward)<18,'buste hors plage')
+  log(string.format('equilibre %s demande AV/G %.1f %.1f mesure epaules %.1f %.1f',r.clip,b.pitch,b.bank,pitch-b.forward,bank-b.leftward))
+ end
+end
 -- Camera and muzzle converge on the first visible surface. A ray is depth
 -- only: apply its distance to THIS frame's crosshair, never the old bearing.
 local function aimPoint(p,r,dt)
@@ -1334,8 +1465,8 @@ local function grip(r,gun,pose)
  r.gunDir=if r.raise==1 then pose else nil
  return fix
 end
-local function aimArms(p,r,dt,wheel)
- if r.dict~=FIT or r.armFault then return end
+aimArms=function(p,r,dt,wheel)
+ if r.dict~=FIT or r.armFault or r.time<(r.balanceExpiry or 0) then return end
  local asked=(r.action=='visee' or r.action=='tir') and not wheel and not r.loading and r.time>=(r.wheelGrace or 0)
  if not asked or not ownView(r) or not call('WEAPON::IS_PED_ARMED','h,i32->b',p,4) or call('ANIMSCENE::_IS_CUTSCENE_PLAYING','->b') or call('CAMERA::IS_CINEMATIC_CAM_RENDERING','->b') then clearArms(r);return end
  assert(anim.pose and anim.pose.is_available(),'API bras indisponible')
@@ -1359,6 +1490,7 @@ local function aimArms(p,r,dt,wheel)
   r.armAt=r.time+.7
  end
 end
+end -- scoped FK helpers
 -- Read back the live root, independent of the requested speed, rider IK and
 -- variable frame times. Discard the first sample, stalls and discontinuities.
 local function sample(r,now)
@@ -1479,7 +1611,7 @@ if vise.ui and vise.ui.on_hud and vise.ui.viewport_size then
 end
 local function dropClips(p,r)
  if not anim then return end
- clearArms(r)
+ balance.clear(r);clearArms(r)
  for clip in pairs(r.sent or {}) do pcall(anim.stop,p,r.dict,clip,8) end
  if r.requested then pcall(anim.release_dict,r.dict) end
  r.requested=false;r.sent={};r.clip=nil
@@ -1532,7 +1664,10 @@ end
 local function wristCheck(p,r)
  local l=point(p,r,bone(p,'skel_l_hand'));local q=point(p,r,bone(p,'skel_r_hand'))
  local a,b=l[3]-r.height,q[3]-r.height
- local ok=l[1]<-.14 and l[1]>-.43 and q[1]>.14 and q[1]<.43 and math.abs(l[2])<.28 and math.abs(q[2])<.28 and a>-.24 and b>-.24 and a<.05 and b<.05 and math.abs(a-b)<.115
+ -- Only allow the wider counterbalance arc *after* two neutral samples.
+ local moving=r.balance and r.balance.owned
+ local width,top,tilt=if moving then .51 else .43,if moving then .10 else .05,if moving then .175 else .115
+ local ok=l[1]<-.14 and l[1]>-width and q[1]>.14 and q[1]<width and math.abs(l[2])<.28 and math.abs(q[2])<.28 and a>-.24 and b>-.24 and a<top and b<top and math.abs(a-b)<tilt
  log(string.format('079 poignets %s G %.3f %.3f %.3f D %.3f %.3f %.3f ecart=%.3f valide=%s',r.clip,l[1],l[2],a,q[1],q[2],b,q[1]-l[1],tostring(ok)))
  return ok,(q[1]-l[1])>0 and (q[1]-l[1])<.52 and math.abs(a-b)<.21
 end
@@ -1565,6 +1700,16 @@ local function assess(p,r)
  if not r.gun and r.dict==FIT and good and (not r.validated or r.fitPass<=2 or r.time>=(r.wristAt or 0)) then
   r.wristAt=r.time+2.5
   local valid,holding=wristCheck(p,r)
+  if r.balance and r.balance.owned then
+   if not valid then
+    -- One neutral retry after expiry, only with confirmed feet. Never
+    -- quarantine the base clip just for an overextended counterbalance.
+    balance.disable(r,'poignets');r.sample=r.time+.24;r.wristAt=0;return
+   elseif r.balance.low then
+    local ok,why=pcall(balance.observe,p,r)
+    if not ok then balance.disable(r,why) end
+   end
+  end
   if not valid and holding and r.returning and r.time<r.handDeadline then
    -- Hands can remain on the gun while both pedal positions already pass.
    r.checked=false;r.sample=r.time+.15;r.wristAt=0;return
@@ -1574,7 +1719,11 @@ local function assess(p,r)
   if support and not r.validated then
    good=valid and r.firstHands==true
    r.firstHands=valid
-   if good then r.validated=true;log('079 appuis et poignets confirmes') end
+   if good then
+    r.validated=true;log('079 appuis et poignets confirmes')
+    local ok,why=pcall(balance.calibrate,p,r)
+    if not ok then balance.disable(r,why) end
+   end
   end
  elseif not good then r.firstHands=false end
  r.sample=r.time+(if r.fitPass==1 or (support and not good) then .23 else .65)
@@ -2063,6 +2212,7 @@ local function tick()
  local gas,brake,steer,power=driveInput(r)
  local want,wheel=weaponInput(p,r,actual)
  for _,id in ipairs(controls) do call('PAD::DISABLE_CONTROL_ACTION','i32,u32,b->',0,id,true) end
+ if want or r.gun then balance.clear(r) end
  local state=gunControl(p,r,want)
  if not r.gun then call('PED::SET_PED_MAX_MOVE_BLEND_RATIO','h,f32->',p,0.0) end
  if state=='lost' then stop('armes : pilote hors rayon');return end
@@ -2110,7 +2260,7 @@ local function tick()
  if r.returning and r.checked then r.returning=false;log('armes : appuis recuperes') end
  if not r.clip or (r.clip=='support' and not r.checked and speed==0 and not r.gun) then
   if r.probes then clearPath(r,p,false) end
-  updateCam(r,dt);return
+  balance.clear(r);updateCam(r,dt);return
  end
  local focused=r.gun and r.focus
  -- Never reverse steering at speed. Keep MR01's original low-speed response;
@@ -2169,6 +2319,9 @@ local function tick()
   local okArm,why=pcall(aimArms,p,r,dt,wheel)
   if not okArm then clearArms(r);r.armFault=true;log('bras desactives : '..tostring(why)) end
   trigger(p,r,wheel)
+ elseif r.balance then
+  local okPose,why=pcall(balance.apply,p,r,dt,prior,steer,turn,gas,brake,moved)
+  if not okPose then balance.disable(r,why) end
  end
  if (gas or r.gun) and r.time>=r.report then
   r.report=r.time+1
@@ -2178,4 +2331,4 @@ local function tick()
 end
 vise.on_tick(function() local ok,e=pcall(tick);if not ok then pcall(stop,tostring(e)) end end)
 vise.on_unload(stop)
-log('0.9.12 | One Wheel. No Rules. | Tab/LB/* armes | relax | approche | reception | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
+log('0.9.13 | One Wheel. No Rules. | equilibre | Tab/LB/* armes | relax | approche | reception | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
