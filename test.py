@@ -109,16 +109,28 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
  stop=function(p,d,n,blend) assert(p==player and d==fixture.dict and n~=nil and fixture.owned);fixture.stops+=1;if n==fixture.clip then fixture.clip=nil end;return true end,
  release_dict=function(d) if d~=fixture.dict then assert(fixture.alt);fixture.alt=false;return true end;assert(fixture.owned and d==fixture.dict);fixture.owned=false;return true end},mm3_64=function(s) return s end,on_tick=function(f) tick=f end,on_unload=function(f) unload=f end,log=print,input={pad_type=function() return 'dualsense' end,pad_backend=function() return 'hid' end,pad_is_down=function(b) return k[b] end,pad_axis=function(b) return k[b] or 0 end,is_down=function(b) return k[b] end},native={call=function(n,s,p,a,b,z,out,...)
  if p==passer or p==car then
-  if string.find(n,'::SET_') or string.find(n,'::DELETE') or string.find(n,'::CLEAR_') then scene.writes+=1 end
+  if (string.find(n,'::SET_') and n~='ENTITY::SET_ENTITY_VELOCITY') or string.find(n,'::DELETE') or string.find(n,'::CLEAR_') then scene.writes+=1 end
  end
  if p==passer or p==car then
   if n=='ENTITY::IS_ENTITY_ATTACHED' then return scene.linked or false end
   if n=='ENTITY::IS_ENTITY_DEAD' then return scene.dead or false end
+  if n=='PED::IS_PED_RAGDOLL' then assert(s=='h->b' and p==passer);return scene.loose or false end
   if n=='PED::IS_PED_A_PLAYER' then return scene.otherPlayer or false end
   if n=='PED::IS_PED_IN_ANY_VEHICLE' then return scene.seated or false end
   if n=='PED::IS_PED_HUMAN' then return p==passer and not scene.animal end
   if n=='ENTITY::GET_ENTITY_COORDS' and scene.target then return scene.target.x+(if scene.stale then 9 else 0),scene.target.y,1 end
-  if n=='ENTITY::GET_ENTITY_VELOCITY' then assert(s=='h,i32->v3' and a==-1);return 0,scene.flow or 0,0 end
+  if n=='ENTITY::GET_ENTITY_VELOCITY' then
+   assert(s=='h,i32->v3' and a==-1)
+   local v=scene.live
+   if v then return v.x,v.y,v.z end
+   return scene.cross or 0,scene.flow or 0,scene.vertical or 0
+  end
+  if n=='PHYSICS::ACTIVATE_PHYSICS' then assert(s=='h->' and p==car);scene.wake=p;return end
+  if n=='ENTITY::SET_ENTITY_VELOCITY' then
+   assert(s=='h,v3->' and scene.target and scene.target.q==p and not protected and not scene.seated and not scene.dead)
+   assert(scene.thrust and (p~=car or scene.wake==p));scene.kicks=(scene.kicks or 0)+1
+   scene.launch={x=a,y=b,z=z};if scene.accept then scene.live=scene.launch end;return
+  end
   if n=='ENTITY::APPLY_FORCE_TO_ENTITY' then
    assert(s=='h,i32,v3,v3,i32,b,b,b,b,b->' and a==1 and scene.target and scene.target.q==p)
    local ox,oy,oz,bone,localDir,scale,byMass,audio,timeScale=...
@@ -238,13 +250,19 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
  elseif n=='ENTITY::GET_ENTITY_HEADING' then return h
  elseif n=='ENTITY::SET_ENTITY_HEADING' then assert(p==77);h=a
  elseif n=='ENTITY::GET_ENTITY_COORDS' then if p==player and attached and fixture.dx then return x+fixture.dx,y,1 end;if p==player and not attached and fixture.px then return fixture.px+(fixture.dx or 0),fixture.py,fixture.height or 1 end;return x,y,if p==player then 1 else 0
- elseif n=='ENTITY::SET_ENTITY_COORDS_NO_OFFSET' then if p==player then assert(not attached and not render and out and select(1,...) and not select(2,...) and z==(fixture.height or 1));fixture.px,fixture.py=a,b;fixture.writes+=1 else assert(p==77);if not fixture.freezeWheel then x,y=a,b end;c+=1 end
+ elseif n=='ENTITY::SET_ENTITY_COORDS_NO_OFFSET' then if p==player then assert(not attached and not render and out and select(1,...) and not select(2,...) and z==(fixture.height or 1));fixture.px,fixture.py=a,b;fixture.writes+=1 else assert(p==77);if not fixture.freezeWheel then x,y=a,b;fixture.placedZ=z end;c+=1 end
  elseif n=='ENTITY::ATTACH_ENTITY_TO_ENTITY' then assert(p==player and a==77 and b==-1);attached=true
   fixture.ox=z;fixture.oy=out;fixture.z=select(1,...);fixture.count=(fixture.count or 0)+1
  elseif n=='ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY' then if p==player then return attached end;return p==gear and a==player and scene.gear==true
  elseif n=='ENTITY::GET_ENTITY_MODEL' then return '0x000000000000002A'
  elseif n=='ENTITY::DETACH_ENTITY' then assert(p==player);fixture.detaches+=1;attached=false;fixture.px,fixture.py=x,y;fixture.vx,fixture.vy=0,0
  elseif n=='MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD' then
+  if fixture.map then
+   local g,d=fixture.map(a)
+   if not g or g>b+.001 then return false end
+   buffer.writef32(z,0,g);local scale=1/math.sqrt(d*d+1)
+   buffer.writef32(out,4,-d*scale);buffer.writef32(out,8,scale);return true
+  end
   if fixture.floorTests then fixture.floorTests+=1;if fixture.floorTests==fixture.hole then return false end end
   return true
  elseif n=='SHAPETEST::START_SHAPE_TEST_LOS_PROBE' then return 1
@@ -252,6 +270,20 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
  elseif n=='SHAPETEST::START_SHAPE_TEST_CAPSULE' then
   local _,radius,mask,ignore,options=...
   assert(s=='v3,v3,f32,i32,h,i32->i32' and radius==.32 and mask==31 and (ignore==player or ignore==weapon or ignore==gear) and options==7)
+  if fixture.map then
+   -- Distance to the slope along the actual pitched capsule; preserve launch
+   -- coordinates until the next tick rather than synthesizing a hit at receipt.
+   local endZ=select(1,...);local key=if b-(fixture.placedZ or 0)<.99 then 2 else 3
+   if fixture.wall and key==3 then return key end
+   if math.abs(b-endZ)>.01 then fixture.tilted=true end
+   for j=0,32 do
+    local yy=a+(out-a)*j/32;local g,d=fixture.map(yy)
+    if g and b+(endZ-b)*j/32<=g+radius*math.sqrt(1+d*d) then
+     fixture.ticket=(fixture.ticket or 40)+1;fixture.results[fixture.ticket]={p,yy,g,d};return fixture.ticket
+    end
+   end
+   return key
+  end
   if ignore==weapon then return 4 end
   if ignore==gear then return if b<1 then 5 else 6 end
   if b>1 then scene.front=math.min(math.sqrt((p-x)^2+(a-y)^2),math.sqrt((z-x)^2+(out-y)^2))-radius end
@@ -263,7 +295,11 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
   else
    if scene.pending and p==3 then return 1 end
    if scene.bad then return 0 end
-   if scene.target and (p==2 or p==3 and scene.both) then
+   if fixture.results and fixture.results[p] then
+    local e=fixture.results[p];fixture.results[p]=nil;fixture.banks+=1
+    buffer.writei32(a,0,1);buffer.writef32(b,0,e[1]);buffer.writef32(b,4,e[2]);buffer.writef32(b,8,e[3]);local f=1/math.sqrt(1+e[4]^2)
+    if not fixture.stone then buffer.writef32(z,4,-e[4]*f);buffer.writef32(z,8,f) end
+   elseif scene.target and not scene.noEcho and (p==2 or p==3 and scene.both) then
     local e=scene.target
     buffer.writei32(a,0,1);buffer.writestring(out,0,e.q)
     buffer.writef32(b,0,e.x);buffer.writef32(b,4,e.y);buffer.writef32(b,8,if p==2 then .58 else 1.17)
@@ -558,7 +594,7 @@ do
    if e==car then assert(force.z==0 and along<=6.6 and speed<v*.6) else assert(force.z>0 and force.z<=2.35 and speed>v*.7) end
    go({Z=true},10);local gap=-(scene.target.x-x)*math.sin(h)+(scene.target.y-y)*math.cos(h)
    assert(impacts==i+1 and scene.writes==w and gap>=.539 and not ride.safety and ride.kmh==0)
-   scene.target=nil;scene.both=nil;go({Z=true},70);assert(speed>=v and ride.kmh>0 and ride.checked);leave()
+   scene.target.x+=5;scene.noEcho=true;scene.both=nil;go({Z=true},70);scene.noEcho=nil;scene.target=nil;assert(speed>=v and ride.kmh>0 and ride.checked);leave()
    print('PASS 097 impulse, heading, spacing, cooldown, auto-resume',if e==car then 'car' else 'ped',angle)
   end
  end
@@ -585,6 +621,112 @@ do
   print('PASS 097 no distant impulse at 108 km/h, capped contact then wall',dt)
  end
  selected=1;h=saveH
+end
+-- 098. Reproduce the field cases (weak impulse, lost contact after one
+-- sample). Measure displacement separately from each commanded velocity.
+do
+ local save=h;h=0
+ local function wipe()
+  scene.target=nil;scene.thrust=nil;scene.flow=nil;scene.noEcho=nil;scene.live=nil;scene.accept=nil;scene.kicks=0
+  scene.cross=nil;scene.vertical=nil;scene.wake=nil;scene.launch=nil;protected=false
+  fixture.dt=nil;fixture.map=nil;fixture.results=nil;fixture.stone=nil;fixture.placedZ=nil;wall=false
+ end
+ local function hit(q,flow)
+  scene.kicks=0;scene.flow=flow;scene.target={q=q,x=x,y=y+.61};local before=y
+  go({Z=true},1);assert(ride and ride.bumper and scene.kicks==1 and scene.launch and not ride.safety)
+  scene.noEcho=true;return before
+ end
+ selected=#fleet-1
+ for _,q in ipairs({passer,car}) do
+  for _,dt in ipairs({16,33,50,80}) do
+   wipe();mounted();go({Z=true},if q==car then 220 else 62);fixture.dt=dt
+   local fast=speed;scene.vertical=-.27;scene.cross=2.2
+   local before=hit(q,if q==car then -4.23 else -.92)
+   local v=scene.launch;assert(v.y>fast*.5 and v.x>2 and v.y<=27)
+   if q==car then assert(v.z==-.27 and scene.wake==q and v.y<=18) else assert(v.z>=2 and v.z<=6) end
+   -- Enemy controller discards velocity, and all later sweeps miss.
+   go({Z=true},math.ceil(440/dt));assert(scene.kicks>=2 and scene.kicks<=6 and scene.launch.y==v.y and y-before<.08 and ride.kmh==0)
+   local k0=scene.kicks;go({Z=true},10);assert(scene.kicks==k0 and y-before<.08 and not ride.safety)
+   scene.target.y+=1;go({Z=true},12);assert(y-before>.35 and y-before<=1.071)
+   scene.target.x+=5;go({Z=true},7);assert(y-before>1.10 and not ride.bumper)
+   leave();print('PASS 098 launch, missed ray, ignored writes, measured clearance',dt,if q==car then 'car' else 'ped')
+  end
+  wipe();mounted();go({Z=true},75);scene.accept=true;local before=hit(q,-1.06)
+  local v=scene.live.y
+  for j=1,10 do scene.target.y+=v*.05;go({Z=true},1);assert(scene.target.y-y>=.539) end
+  assert(scene.kicks==1 and y>before+2 and not ride.safety);leave();print('PASS 098 physical response no repeated velocity',v)
+  wipe();mounted();go({Z=true},42);hit(q,-.92);protected=true;go({Z=true},7);assert(scene.kicks==1);leave();print('PASS 098 protected during launch')
+ end
+ for _,q in ipairs({passer,car}) do
+  for _,gone in ipairs({false,true}) do
+   wipe();mounted();go({Z=true},220);fixture.dt=50
+   scene.target={q=q,x=x,y=y+1.62};go({Z=true},1)
+   assert(ride.nearby and not scene.launch and scene.target.y-y>=.539)
+   scene.noEcho=true;if gone then scene.target.x+=1 end
+   go({Z=true},1)
+   if gone then assert(not scene.launch and not ride.safety and y>scene.target.y)
+   else assert(scene.kicks==1 and scene.target.y-y>=.539 and ride.bumper) end
+   leave();print('PASS 098 last sweep dropout or evasion',q==car,gone)
+  end
+ end
+ wipe();mounted();go({Z=true},62);fixture.dt=33;hit(passer,-.92);go({Z=true},8)
+ assert(scene.kicks==5);scene.loose=true;go({Z=true},3);assert(scene.kicks==6 and scene.launch.z>2);scene.loose=nil
+ leave();print('PASS 098 late ragdoll single correction')
+ local function begin(dt,angle,slow,round)
+  wipe();selected=if slow then 1 else #fleet-1;mounted();go({Z=true},205);fixture.dt=dt
+  local start=y+.7;fixture.results={};fixture.banks=0;fixture.tilted=nil
+  fixture.map=function(yy)
+   local t=yy-start
+   if t<=0 then return 0,0 end
+   if round then
+    if t<12 then return angle*6/math.pi*(1-math.cos(t*math.pi/6)),angle*math.sin(t*math.pi/6) end
+    return 0,0
+   end
+   if t<5 then return t*angle,angle end
+   if t<10 then return (10-t)*angle,-angle end
+   return 0,0
+  end
+  return start
+ end
+ for _,dt in ipairs({16,33,50,80}) do
+  for _,spec in ipairs({{.35,true},{.6,true},{.35,false},{.56,false},{.35,false,true}}) do
+   local angle,slow,round=table.unpack(spec);local origin=begin(dt,angle,slow,round)
+   local peak,air,takeoffs,prior,top=0,0,0,false,0
+   for j=1,math.ceil(6900/dt) do
+    go({Z=true},1);assert(ride and not ride.safety and attached,'terrain '..dt..' '..angle..' '..tostring(slow)..' s='..(y-origin))
+    if ride.flight then
+     if not prior then takeoffs+=1 end
+     air+=dt;peak=math.max(peak,ride.z-ride.ground);assert(ride.z>=ride.ground and ride.clip=='glide')
+    end
+    prior=ride.flight~=nil;top=math.max(top,ride.z)
+    if y-origin>16 and not ride.flight then break end
+   end
+   assert(y-origin>16 and ride.z==0 and fixture.tilted and top>.9)
+   go({Z=true},5);assert(ride.probes and not ride.flight and math.abs(ride.probes.slope)<.001)
+   if slow then assert(takeoffs==0 and fixture.banks>0) else assert(takeoffs==1 and peak>.23 and air>120,'crest '..angle..' '..tostring(round)..' '..peak..' '..takeoffs) end
+   print('PASS 098 relief',dt,angle,if slow then 'glide' elseif round then 'round' else 'crest',fixture.banks,air,peak)
+   leave()
+  end
+ end
+ begin(33,.48,false);fixture.stone=true;go({Z=true},14);assert(ride.safety and speed==0);leave();print('PASS 098 steep face not classified as ground')
+ begin(33,.35,false);fixture.wall=true;go({Z=true},1);wall=true;go({Z=true},1)
+ assert(ride.safety and speed==0 and fixture.banks>0);fixture.wall=nil;leave();print('PASS 098 rolling surface does not hide a second wall')
+ local start=begin(33,.05,false,true);go({Z=true},25)
+ assert(not ride.flight and ride.settle==0 and y-start>15 and ride.z==0);leave();print('PASS 098 no launch over shallow undulation')
+ start=begin(33,.35,false);fixture.map=function(yy) return if yy>start then .48 else 0,0 end
+ go({Z=true},6);assert(ride.safety and y<start and not ride.flight);leave();print('PASS 098 ledge is not a continuous hill')
+ for _,mode in ipairs({'wall','pending','dismount'}) do
+  begin(33,.44,false)
+  for j=1,70 do go({Z=true},1);if ride.flight then break end end
+  assert(ride.flight);go({Z=true},4);assert(ride.flight)
+  local oldY=y
+  if mode=='wall' then wall=true elseif mode=='pending' then scene.pending=true else go({NUMPAD5=true},1);assert(ride and ride.landOff) end
+  go({Z=true},60)
+  if mode=='dismount' then assert(not rider and not ride and not attached)
+  else assert(ride and not ride.flight and ride.z==ride.ground and y==oldY);scene.pending=nil;leave() end
+  print('PASS 098 landing',mode)
+ end
+ wipe();selected=1;h=save
 end
 -- 094: pure Luau, no device ownership or disabling the native LOOK actions.
 do
