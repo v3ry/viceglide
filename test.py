@@ -23,6 +23,12 @@ local function mockBone(i)
   return sign*(if fixture.clip=='support' then .277 else .295)+fixture.ox,.03,fixture.z-.09
  end
  local left=i==1
+ if fixture.drift14 and (i==1 or i==4) then
+  if fixture.drift14=='rest' then
+   if left then return -.352,.146,.105 else return -.231,-.369,.160 end
+  end
+  if left then return .688,.526,1.001 else return .870,-.487,1.138 end
+ end
  if fixture.air087 and (i==1 or i==4) then
   if left then return .70,.41,.67 else return .82,-.32,.61 end
  end
@@ -671,6 +677,55 @@ do
  selected=1
 end
 
+-- 0914: replay the two observed wheel-local pairs, not just playback flags.
+do
+ local priorModel=selected
+ local function parked()
+  mounted();go({RMB=true},9);go({},20)
+  assert(ride.checked and ride.validated and fixture.bal and not ride.gun and not ride.returning)
+ end
+ local function shift(which,keys)
+  fixture.drift14=which;ride.sample=0;go(keys or {},1)
+ end
+ local function downSafe()
+  assert(not ride and not rider and not attached and not fixture.owned and not fixture.clip)
+  assert(speed==0 and not fixture.bal and not fixture.batch and not render and not locked)
+ end
+ selected=12
+ parked();local first=ride.balance;local start=c;local n=#fixture.plays
+ shift('rest',{Z=true});assert(ride and not ride.checked and not ride.validated and not fixture.bal and speed==0 and c==start)
+ fixture.drift14=nil;go({Z=true},5);assert(ride.firstHands and not ride.checked and c==start and not fixture.bal)
+ go({},6);assert(ride.checked and ride.validated and fixture.bal and first~=ride.balance and #fixture.plays==n)
+ go({Z=true},25);assert(speed>0 and ride.clip=='glide');leave()
+ print('PASS 0914 stationary drift after aim: no movement, two new pairs and fresh balance')
+ parked();start=c;shift('rest');go({Z=true},14);downSafe();assert(not quarantine and c==start)
+ fixture.drift14=nil;mounted();assert(fixture.dict==FIT and fixture.bal);leave()
+ print('PASS 0914 persistent drift dismounts; explicit remount uses 079')
+ parked();n=#fixture.plays;shift('rest');fixture.drift14=nil;go({},12);assert(ride.checked)
+ shift('rest');downSafe();assert(not quarantine and #fixture.plays==n);fixture.drift14=nil
+ print('PASS 0914 only one neutral retry per ride')
+ parked();shift('high');downSafe();assert(not quarantine);fixture.drift14=nil
+ print('PASS 0914 displaced airborne feet dismount immediately even after proof')
+ fixture.drift14='high';go({NUMPAD5=true},1);go({Z=true},2);start=c;assert(ride.travel==0);go({Z=true},20);downSafe();assert(quarantine and fixture.dict==FIT and c==start)
+ go({NUMPAD5=true},1);go({Z=true},2);start=c;assert(ride.travel==0);go({Z=true},20);downSafe();assert(not quarantine and fixture.dict==BASE and c==start)
+ fixture.drift14=nil;go({},12);downSafe();mounted();assert(fixture.dict==FIT and fixture.bal);leave()
+ print('PASS 0914 bad initial pair then failed automatic 071 never loops or sticks')
+ quarantine=true;fixture.drift14='high';go({NUMPAD5=true,NUMPAD2=true},1);go({},22);downSafe()
+ assert(quarantine and fixture.dict==BASE);fixture.drift14=nil;quarantine=false
+ print('PASS 0914 explicit 071 bypass does not reset quarantine')
+ parked();go({Z=true},42);assert(speed>0 and ride.clip=='glide');shift('rest',{Z=true});downSafe()
+ assert(quarantine);quarantine=false;fixture.drift14=nil
+ print('PASS 0914 no retry at speed; safety quarantine preserved')
+ for _,dt in ipairs({16,33,67}) do
+  fixture.dt=dt
+  for lap=1,3 do
+   go({},2);go({NUMPAD5=true},1);go({},math.ceil(1100/dt));assert(ride.checked and fixture.bal and fixture.dict==FIT)
+   shift('rest');fixture.drift14=nil;go({},math.ceil(680/dt));assert(ride.validated and fixture.bal);leave()
+  end
+  fixture.dt=nil;print('PASS 0914 three consecutive mounts with neutral recovery',dt)
+ end
+ selected=priorModel
+end
 -- 0913: exercise the shipped controller, including local-to-wheel rotation
 -- signs, analog gain and the mutually exclusive absolute weapon batch.
 do

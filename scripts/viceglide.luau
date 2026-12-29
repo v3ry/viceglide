@@ -1,4 +1,4 @@
--- ViceGlide 0.9.13 — Electric Unicycle Mod | VISE 1.2.0 | story mode only
+-- ViceGlide 0.9.14 — Electric Unicycle Mod | VISE 1.2.0 | story mode only
 -- ZQSD/WASD / LX,LY : conduite | Tab/L1/pave *, RMB/L2, LMB/R2, R/Cercle | Numpad 5 : monter / descendre | 8 : accelerer | 2 : freiner | 4 / 6 : tourner | 0 : vue | 1/3 : garage | decimal : limite ville
 local Body = require("body_prop")
 local function log(m) vise.log('ViceGlide: '..m) end
@@ -1688,15 +1688,28 @@ local function assess(p,r)
  -- Fail closed on separated, flipped, airborne or non-finite feet, even if play succeeded.
  local plausible=left[1]<-.015 and right[1]>.015 and spread<.19 and delta<.19 and parallel<.20
   and math.abs(dx)<.16 and math.abs(dy)<.20 and math.abs(dz)<.18
- if not plausible then error('appuis incoherents '..r.clip) end
- if not active then error('pose inactive '..r.clip) end
+ -- A settled 079 can lose support for a frame even while playback stays true.
+ -- Freeze first. Only re-sample once, at rest, for low feet still in order.
+ -- No replay, no recenter, no task clearing, and never ride on a bad pair.
+ if support and not good and r.dict==FIT and r.validated and r.checked and active
+  and not r.restRetry and not r.gun and not r.returning and not r.flight and not r.action
+  and speed==0 and r.actual<.35 and r.kmh==0 and r.showMeter and left[1]<right[1]
+  and left[3]>.02 and left[3]<.33 and right[3]>.02 and right[3]<.24
+  and math.abs(left[1])<.45 and math.abs(right[1])<.45 and math.abs(left[2])<.4 and math.abs(right[2])<.4 then
+  r.restRetry=true;r.rechecking=true;r.checked=false;r.validated=false;r.firstHands=false
+  balance.clear(r);r.balance=nil;r.sample=r.time+.24;r.wristAt=0
+  log('079 appuis decales au repos : controle neutre');return
+ end
+ if not plausible or not active or (not good and (r.fitPass>=2 or r.rechecking)) then
+  r.supportFault=support and speed==0 and not r.flight
+  error((if not plausible then 'appuis incoherents ' elseif not active then 'pose inactive ' else 'appuis non valides ')..r.clip)
+ end
  -- Correction belongs to this endpoint only. Never accumulate it across rides.
  if shape and active and math.abs(dz)>.009 and r.fitPass==1 and not r.trimmed[r.clip] and math.abs(dz)<.095 then
   r.trimmed[r.clip]=math.clamp(dz,-.060,.060)
   anchor(p,r,steps[r.clip].rise,false)
   log(string.format('origine %s %.3f %.3f %.3f',r.clip,r.ox,r.oy,r.height))
  end
- if not good and r.fitPass>=2 then error('appuis non valides '..r.clip) end
  if not r.gun and r.dict==FIT and good and (not r.validated or r.fitPass<=2 or r.time>=(r.wristAt or 0)) then
   r.wristAt=r.time+2.5
   local valid,holding=wristCheck(p,r)
@@ -1720,7 +1733,8 @@ local function assess(p,r)
    good=valid and r.firstHands==true
    r.firstHands=valid
    if good then
-    r.validated=true;log('079 appuis et poignets confirmes')
+    if r.rechecking then r.rechecking=nil;log('079 appuis retrouves au repos') end
+    r.validated=true;r.proven=true;log('079 appuis et poignets confirmes')
     local ok,why=pcall(balance.calibrate,p,r)
     if not ok then balance.disable(r,why) end
    end
@@ -2253,9 +2267,16 @@ local function tick()
  ok,msg=pcall(feet,p,r)
  if ok and r.gun then ok,msg=pcall(guardRide,p,r) end
  if not ok then
-  if r.dict==FIT and not r.gun and not r.returning then quarantine=true;log('079 suspendu pour cette session') end
+  -- A late support loss doesn't invalidate a previously proven dictionary.
+  -- If the automatic fallback ALSO fails on support, do not pin that broken
+  -- fallback for the whole session. Only a new manual mount can try again.
+  if not r.gun and not r.returning then
+   if r.supportFault and ((r.dict==FIT and r.proven) or (r.dict==BASE and quarantine and not bypass)) then
+    quarantine=false;log('appuis perdus au repos : 079 a reverifier a la prochaine montee')
+   elseif r.dict==FIT then quarantine=true;log('079 suspendu : secours 071') end
+  end
   stop('securite : '..tostring(msg))
-  tell(if r.gun then 'appuis perdus en visee, descente' elseif r.returning then 'retour arme impossible, descente' elseif r.dict==FIT then 'pose refusee, prochaine montee en 071' else 'animation invalide, descente');return
+  tell(if r.gun then 'appuis perdus en visee, descente' elseif r.returning then 'retour arme impossible, descente' elseif r.supportFault and not quarantine and not bypass then 'Appuis perdus - remonte a l arret' elseif r.dict==FIT then 'pose refusee, prochaine montee en 071' else 'animation invalide, descente');return
  end
  if r.returning and r.checked then r.returning=false;log('armes : appuis recuperes') end
  if not r.clip or (r.clip=='support' and not r.checked and speed==0 and not r.gun) then
@@ -2331,4 +2352,4 @@ local function tick()
 end
 vise.on_tick(function() local ok,e=pcall(tick);if not ok then pcall(stop,tostring(e)) end end)
 vise.on_unload(stop)
-log('0.9.13 | One Wheel. No Rules. | equilibre | Tab/LB/* armes | relax | approche | reception | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
+log('0.9.14 | One Wheel. No Rules. | remontee | equilibre | Tab/LB/* armes | relax | approche | reception | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
