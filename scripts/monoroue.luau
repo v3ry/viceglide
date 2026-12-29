@@ -1,4 +1,4 @@
--- MR01 0.9.8 | VISE 1.2.0 | story mode only
+-- MR01 0.9.9 | VISE 1.2.0 | story mode only
 -- ZQSD/WASD / LX,LY : conduite | Tab/L1/pave *, RMB/L2, LMB/R2, R/Cercle | Numpad 5 : monter / descendre | 8 : accelerer | 2 : freiner | 4 / 6 : tourner | 0 : vue | 1/3 : garage | decimal : limite ville
 local Body = require("body_prop")
 local function log(m) vise.log('MR01: '..m) end
@@ -478,51 +478,94 @@ local function inspectContact(c,stage)
  if c.flow and stage=='apres' then
   local vx,vy=call('ENTITY::GET_ENTITY_VELOCITY','h,i32->v3',q,-1)
   local x,y=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',q,true)
+  if c.ped then log('chute bilan demande='..tostring(c.fall)..' active='..tostring(c.loose or call('PED::IS_PED_RAGDOLL','h->b',q))) end
   log(string.format('impact %s %.2f -> %.2f m/s, deplacement %.2f m, corrections=%d',c.kind,c.flow,c.fx*vx+c.fy*vy,(x-c.x)*c.fx+(y-c.y)*c.fy,c.writes))
  end
  log(string.format('contact %s %s visible=%s ecran=%s alpha=%d',c.kind,stage,tostring(vis),tostring(screen),alpha))
 end
-local function obstacle(r,p,q)
+local function obstacle(r,p,q,why)
  r.blockedUntil=r.time+.19
  if r.time<(r.noteAfter or 0) and r.lastBlock==q then return end
  local ok,kind=pcall(contactType,r,p,q);if not ok then kind='inconnu' end
  r.lastBlock=q;r.noteAfter=r.time+1.5
- log(string.format('frein %s %.1f km/h',kind,speed*3.6))
+ log(string.format('frein %s %.1f km/h motif=%s',kind,speed*3.6,tostring(why or 'obstacle')))
  if kind=='pieton' or kind=='vehicule' then
   local c={q=q,kind=kind,check=r.time+.45}
+  if r.contact and r.contact.q==q and r.contact.flow then return end
   r.contact=c;pcall(inspectContact,c,'avant')
  end
 end
 -- A swept hit can be several metres away. Record the near surface, not the
 -- vehicle pivot. No force until the whole batch has completed and the front
 -- is actually touching it. Any other blocker in either capsule wins.
+-- Only process handles returned by the completed corridor sweep. For people,
+-- the contact point may be an arm, a foot or a second limb from the other
+-- capsule. Check the actual pedestrian against the swept path, not limb Z.
+local function laneWidth(kind)
+ return if kind=='pieton' then .76 else .69
+end
 local function mobileHit(r,p,batch,q,probe)
  local kind=contactType(r,p,q)
  if kind~='pieton' and kind~='vehicule' then return false end
- if batch.mobile and batch.mobile.q~=q then return false end
+ if batch.mobile and batch.mobile.q~=q then return false,'plusieurs cibles' end
  local x,y,z=buffer.readf32(probe.pos,0),buffer.readf32(probe.pos,4),buffer.readf32(probe.pos,8)
+ local fx,fy=-math.sin(batch.h),math.cos(batch.h)
  local dx,dy=x-batch.x,y-batch.y
- local f=dy*math.cos(batch.h)-dx*math.sin(batch.h)
- local side=dx*math.cos(batch.h)+dy*math.sin(batch.h)
- if not (f>=-.15 and f<=math.max(batch.reach,1.08)+.36 and math.abs(side)<.50
-     and z-batch.z-f*batch.slope>.10 and z-batch.z-f*batch.slope<1.69) then return false end
+ local f,side=dx*fx+dy*fy,dx*fy-dy*fx
+ local height=z-batch.z-f*batch.slope
+ local limit=math.max(batch.reach,1.08)+.44
+ if kind=='pieton' then
+  local px,py,pz=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',q,true)
+  local ax,ay=px-batch.x,py-batch.y
+  local front,lateral=ax*fx+ay*fy,ax*fy-ay*fx
+  local root=pz-batch.z-front*batch.slope
+  local now=(px-r.x)*fx+(py-r.y)*fy
+  if not (now>=.055 and front>=.065 and front<=limit+.46 and math.abs(lateral)<laneWidth(kind) and root>-.32 and root<1.92) then
+   return false,string.format('corps %.2f/%.2f/%.2f',front,lateral,root)
+  end
+  -- A hit with unusable coordinates is not enough on its own. Only recover
+  -- an overlap with an identified, close, on-axis body. Never use a bystander.
+  local precise=(px-x)^2+(py-y)^2<1.25^2 and height>-.30 and height<2.22
+  if not precise and not (now<1.08 and math.abs(lateral)<.52 and x==0 and y==0 and z==0) then
+   return false,string.format('echo incoherent %.2f/%.2f/%.2f',f,side,height)
+  end
+  f=if precise then math.clamp(f,front-.32,front) else front-.23
+  side=lateral
+  x,y=batch.x+fx*f+fy*side,batch.y+fy*f-fx*side
+ elseif not (f>=-.19 and f<=limit and math.abs(side)<laneWidth(kind) and height>.035 and height<1.79) then
+  return false,string.format('surface %.2f/%.2f/%.2f',f,side,height)
+ end
  if not batch.mobile or batch.mobile.f>f then batch.mobile={q=q,kind=kind,x=x,y=y,f=f} end
  return true
 end
 local function canBump(r,p,hit)
  local q=hit.q
- if contactType(r,p,q)~=hit.kind or call('ENTITY::IS_ENTITY_A_MISSION_ENTITY','h->b',q)
-   or call('ENTITY::IS_ENTITY_ATTACHED','h->b',q) or call('ENTITY::IS_ENTITY_DEAD','h->b',q)
-   or not call('ENTITY::IS_ENTITY_VISIBLE','h->b',q) or call('ENTITY::GET_ENTITY_ALPHA','h->i32',q)==0 then return false end
+ if contactType(r,p,q)~=hit.kind then return false,'type' end
+ if call('ENTITY::IS_ENTITY_A_MISSION_ENTITY','h->b',q) then return false,'mission' end
+ if call('ENTITY::IS_ENTITY_ATTACHED','h->b',q) then return false,'attache' end
+ if call('ENTITY::IS_ENTITY_DEAD','h->b',q) then return false,'mort' end
+ if not call('ENTITY::IS_ENTITY_VISIBLE','h->b',q) or call('ENTITY::GET_ENTITY_ALPHA','h->i32',q)==0 then return false,'invisible' end
  if hit.kind=='pieton' then
-  if call('PED::IS_PED_A_PLAYER','h->b',q) or not call('PED::IS_PED_HUMAN','h->b',q)
-    or call('PED::IS_PED_IN_ANY_VEHICLE','h,b,b,b->b',q,true,false,false) then return false end
+  if call('PED::IS_PED_A_PLAYER','h->b',q) then return false,'joueur' end
+  if not call('PED::IS_PED_HUMAN','h->b',q) then return false,'non humain' end
+  if call('PED::IS_PED_IN_ANY_VEHICLE','h,b,b,b->b',q,true,false,false) then return false,'passager' end
  end
- -- Reject stale handles and distant vehicles without treating a car's pivot
- -- as the point of contact. The sweep still determines the actual gap.
  local x,y,z=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',q,true)
  local radius=if hit.kind=='pieton' then 1.25 else 7
- return (x-hit.x)^2+(y-hit.y)^2<radius^2 and math.abs(z-r.z)<2.2
+ if not ((x-hit.x)^2+(y-hit.y)^2<radius^2 and math.abs(z-r.z)<2.2) then return false,'position' end
+ return true
+end
+-- 1.0.2.1: RagdollParams is a pointer to a packed header, not the old
+-- SET_PED_TO_RAGDOLL arguments. Short script request; no lasting ped flags.
+local function trip(c,closing)
+ if c.loose then return 'actif' end
+ local params=buffer.create(128)
+ buffer.writeu32(params,0,0xE7A8CDF1) -- script
+ buffer.writei32(params,4,math.floor(math.clamp(250+closing*19,290,740)))
+ buffer.writei32(params,8,math.floor(math.clamp(620+closing*32,700,1450)))
+ buffer.writei32(params,12,0)
+ local ok,accepted=pcall(call,'PED::_REQUEST_RAGDOLL_FOR_PED','h,buf->b',c.q,params)
+ return if not ok then 'indisponible' elseif accepted then 'demande' else 'refus'
 end
 -- Unlike the 097 force by itself, the launch has a measured speed floor.
 -- Never accumulate velocity. The controller may erase the first few frames;
@@ -531,7 +574,11 @@ local function launch(c,vx,vy,vz)
  local along=vx*c.fx+vy*c.fy
  if not (math.abs(vx)<110 and math.abs(vy)<110 and math.abs(vz)<60) then return end
  local missing=c.goal-along
- if missing<.45 or c.writes>=6 then return end
+ if c.writes>=6 then return end
+ if missing<.45 then
+  if not (c.justLoose and vz+.45<c.up) then return end
+  missing=0 -- never slow an already moving ped to add the missing lift
+ end
  local side=if c.writes==0 then c.across else 0
  local lift=if (c.writes==0 or c.justLoose) and c.up>0 then math.max(vz,c.up) else vz
  c.justLoose=false
@@ -552,21 +599,32 @@ local function followContact(r,p,canRetry)
  local ax,ay=c.hx+dx-r.x,c.hy+dy-r.y
  local gap=ax*fx+ay*fy
  local side=math.abs(ax*fy-ay*fx)
- if c.fx*fx+c.fy*fy<.53 or gap< -1.42 or gap>2.8 or side>(if c.ped then .68 else 1.32) or z-c.z>1.6 then
+ if c.fx*fx+c.fy*fy<.53 or gap< -1.42 or gap>2.8 or side>(if c.ped then .87 else 1.32) or z-c.z>1.6 then
   r.bumper=nil;return
  end
  -- Even if velocity reads back as requested, release space only by measured XY.
  r.freeStep=math.min(r.freeStep or math.huge,math.max(0,gap-.54))
- -- The live controller can swallow a kick before its ragdoll transition.
- -- Reserve one correction for that transition; never force a ped task.
- if canRetry and c.ped and not c.loose and r.time<c.watch and math.abs(advance)<.8 and gap<1.1
-   and call('PED::IS_PED_RAGDOLL','h->b',c.q) then
-  c.loose=true;c.justLoose=true;c.next=r.time;c.untilTime=r.time+.08
+ -- Only a real transition may spend the last reserved kick. Ped controllers
+ -- can consume the initial velocity while still playing the locomotion clip.
+ if canRetry and c.ped and not c.loose and r.time<c.watch and math.abs(advance)<.8 and gap<1.1 and gap>-.24 and side<.78 then
+  if call('PED::IS_PED_RAGDOLL','h->b',c.q) then
+   c.loose=true;c.justLoose=true;c.next=r.time;c.untilTime=r.time+.09
+   log('chute active')
+  elseif c.rescue and r.time>=c.rescue and advance<.18 and advance>-.25 and math.abs(z-c.z)<.24 then
+   c.rescue=nil
+   if not canBump(r,p,{q=c.q,kind=c.kind,x=c.hx+dx,y=c.hy+dy}) then c.untilTime=0;c.watch=0;return end
+   local vx,vy,vz=call('ENTITY::GET_ENTITY_VELOCITY','h,i32->v3',c.q,-1)
+   if not (math.abs(vx*c.fx+vy*c.fy)<2 and math.abs(vz)<1) then return end
+   -- VISE 1.2 sandbox fallback, once, only for a still-pinned pedestrian.
+   call('ENTITY::APPLY_FORCE_TO_ENTITY','h,i32,v3,v3,i32,b,b,b,b,b->',c.q,1,
+    c.fx*4,c.fy*4,6,0,0,0,0,false,true,true,false,true)
+   log('chute relance')
+  end
  end
- if canRetry and r.time<=c.untilTime and c.writes<(if c.ped and not c.loose then 5 else 6)
+ if canRetry and gap>-.24 and r.time<=c.untilTime and c.writes<(if c.ped and not c.loose then 5 else 6)
   and advance> -1 and advance<1.6 and gap<1.45 and r.time>=c.next then
   c.next=r.time+.025
-  if not canBump(r,p,{q=c.q,kind=c.kind,x=c.hx+dx,y=c.hy+dy}) then c.untilTime=0;return end
+  if not canBump(r,p,{q=c.q,kind=c.kind,x=c.hx+dx,y=c.hy+dy}) then c.untilTime=0;c.watch=0;return end
   local vx,vy,vz=call('ENTITY::GET_ENTITY_VELOCITY','h,i32->v3',c.q,-1)
   launch(c,vx,vy,vz)
  end
@@ -578,24 +636,41 @@ local function recentSurface(r,p)
  if not a or r.time-a.t>.15 or math.abs(r.h-a.h)>.10 or contactType(r,p,a.q)~=a.kind
   or call('ENTITY::GET_ENTITY_MODEL','h->u64',a.q)~=a.model then return nil end
  local x,y,z=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',a.q,true)
- if not (math.abs(z-a.z)<.4 and (x-a.x)^2+(y-a.y)^2<.75^2) then return nil end
+ -- Follow oncoming bumpers as well: a fast car can move more than .75 m
+ -- between sweeps. Never carry the latch through a sideways exit or warp.
+ local dx,dy=x-a.x,y-a.y
+ local elapsed=r.time-a.t
+ local closing=math.max(0,dx*math.sin(a.h)-dy*math.cos(a.h))
+ if not (math.abs(z-a.z)<.4 and dx*dx+dy*dy<(.75+math.min(1.7,elapsed*32))^2
+  and math.abs(dx*math.cos(a.h)+dy*math.sin(a.h))<.64) then return nil end
+ if closing>.74 then
+  local vx,vy=call('ENTITY::GET_ENTITY_VELOCITY','h,i32->v3',a.q,-1)
+  if math.abs(closing-(vx*math.sin(a.h)-vy*math.cos(a.h))*elapsed)>.55 then return nil end
+ end
  local hx,hy=a.hx+(x-a.x),a.hy+(y-a.y)
  local f=(hy-r.y)*math.cos(r.h)-(hx-r.x)*math.sin(r.h)
  local side=(hx-r.x)*math.cos(r.h)+(hy-r.y)*math.sin(r.h)
- if f>=.12 and f<=.78 and math.abs(side)<.39 then return {q=a.q,kind=a.kind,x=hx,y=hy} end
+ if a.kind=='pieton' and (y-r.y)*math.cos(r.h)-(x-r.x)*math.sin(r.h)<.055 then return nil end
+ if f>=-.22 and f<=.82+speed*r.driveDt and math.abs(side)<laneWidth(a.kind) then
+  -- A lost echo with .79 m remaining is not free road either. Retain the
+  -- original deadline, so inferred hits cannot keep renewing themselves.
+  return {q=a.q,kind=a.kind,x=hx,y=hy,tracked=a}
+ end
  return nil
 end
 local function bump(r,p,hit)
  local q=hit.q
- if not canBump(r,p,hit) then return false end
+ local safe,reason=canBump(r,p,hit)
+ if not safe then return false,reason end
  local fx,fy=-math.sin(r.h),math.cos(r.h)
  local dx,dy=hit.x-r.x,hit.y-r.y
  local along,side=dx*fx+dy*fy,dx*fy-dy*fx
- if not (along>=-.15 and math.abs(side)<.50) then return false end
+ if not (along>=-.28 and math.abs(side)<laneWidth(hit.kind)+.035) then return false,string.format('decale %.2f/%.2f',along,side) end
  r.freeStep=math.min(r.freeStep or math.huge,if along<.545 then 0 else along-.54)
  r.nearby=nil
  if along>.78 then
-  if along<=.81+speed*r.driveDt and not r.bumper then
+  if hit.tracked then r.nearby=hit.tracked
+  elseif along<=math.min(4.4,1.04+(speed+26)*math.max(.034,r.driveDt)) and not r.bumper then
    local x,y,z=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',q,true)
    r.nearby={q=q,kind=hit.kind,t=r.time,h=r.h,x=x,y=y,z=z,hx=hit.x,hy=hit.y,model=call('ENTITY::GET_ENTITY_MODEL','h->u64',q)}
   end
@@ -607,7 +682,7 @@ local function bump(r,p,hit)
  if not (math.abs(vx)<110 and math.abs(vy)<110 and math.abs(vz)<60) then return false end
  local closing=math.min(speed+5,speed-flow)
  if closing<=.15 then return true end
- if r.bumper and r.bumper.q==q and r.time<r.bumper.again then
+ if r.bumper and r.bumper.q==q and (ped or r.time<r.bumper.again) then
   speed=math.min(speed,math.max(0,flow)+math.max(.55,speed*math.exp(-3*r.driveDt)))
   return true
  end
@@ -620,11 +695,17 @@ local function bump(r,p,hit)
  local x,y,z=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',q,true)
  local goal=if ped then math.clamp(3.2+speed*.97+closing*.23,4,27) else math.clamp(2+speed*.58+closing*.21,3,18)
  goal=math.min(goal,math.max(0,flow)+(if ped then 24 else 17))
- local c={q=q,kind=hit.kind,check=r.time+.40,flow=flow,fx=fx,fy=fy,x=x,y=y,z=z,ped=ped,
+ local c={q=q,kind=hit.kind,check=r.time+(if ped then .66 else .40),flow=flow,fx=fx,fy=fy,x=x,y=y,z=z,ped=ped,
   hx=hit.x,hy=hit.y,goal=goal,across=across,up=if ped then math.clamp(1.7+.23*closing,2,6) else 0,
-  writes=0,watch=r.time+.35,loose=ped and call('PED::IS_PED_RAGDOLL','h->b',q),model=call('ENTITY::GET_ENTITY_MODEL','h->u64',q),again=r.time+.88,next=r.time+.025,untilTime=r.time+(if ped then .22 else .17)}
+  writes=0,watch=r.time+.62,loose=ped and call('PED::IS_PED_RAGDOLL','h->b',q),model=call('ENTITY::GET_ENTITY_MODEL','h->u64',q),again=r.time+.88,next=r.time+.025,untilTime=r.time+(if ped then .22 else .17)}
  pcall(inspectContact,c,'avant')
- if not ped then call('PHYSICS::ACTIVATE_PHYSICS','h->',q) end
+ if ped then
+  if closing>=1.15 then
+   c.fall=trip(c,closing)
+   if not c.loose then c.rescue=r.time+.26 end
+  end
+  log(string.format('chute pieton %s ecart=%.2f',c.fall or 'lent',side))
+ else call('PHYSICS::ACTIVATE_PHYSICS','h->',q) end
  call('ENTITY::APPLY_FORCE_TO_ENTITY','h,i32,v3,v3,i32,b,b,b,b,b->',q,1,
    fx*push+fy*across,fy*push-fx*across,up,0,0,0,0,false,true,true,false,true)
  launch(c,vx,vy,vz)
@@ -767,9 +848,9 @@ local function clearPath(r,p,want)
       elseif q==probe.held and q==held then
        if not r.weaponProbe then log('sonde : arme en main, controle avant supplementaire');r.weaponProbe=true end
       else
-       local read,mobile=pcall(mobileHit,r,p,batch,q,probe)
+       local read,mobile,why=pcall(mobileHit,r,p,batch,q,probe)
        if not batch.hit and not (read and mobile) then
-        batch.hit=true;obstacle(r,p,q)
+        batch.hit=true;obstacle(r,p,q,if read then why else mobile)
         if q==nullHandle and r.time>=(r.faceNote or 0) then
          log(string.format('relief face hauteur=%.2f nZ=%.2f',buffer.readf32(probe.pos,8)-batch.z,buffer.readf32(probe.norm,8)))
          r.faceNote=r.time+.8
@@ -855,10 +936,10 @@ local function clearPath(r,p,want)
    if ok then batch.mobile=surface else blocked=true end
   end
   if clear and not blocked and batch.mobile then
-   local ok,allowed=pcall(bump,r,p,batch.mobile)
+   local ok,allowed,why=pcall(bump,r,p,batch.mobile)
    if not ok or not allowed then
     if not ok then log('poussee refusee : '..tostring(allowed)) end
-    obstacle(r,p,batch.mobile.q);blocked=true
+    obstacle(r,p,batch.mobile.q,if ok then why else 'native');blocked=true
    end
   end
  end
@@ -1811,4 +1892,4 @@ local function tick()
 end
 vise.on_tick(function() local ok,e=pcall(tick);if not ok then pcall(stop,tostring(e)) end end)
 vise.on_unload(stop)
-log('0.9.8 | Tab/LB/* armes | relief + sauts + projections | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
+log('0.9.9 | Tab/LB/* armes | contacts + chute PNJ | relief + sauts | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')

@@ -114,11 +114,20 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
  if p==passer or p==car then
   if n=='ENTITY::IS_ENTITY_ATTACHED' then return scene.linked or false end
   if n=='ENTITY::IS_ENTITY_DEAD' then return scene.dead or false end
+  if n=='PED::_REQUEST_RAGDOLL_FOR_PED' then
+   assert(p==passer and s=='h,buf->b' and buffer.len(a)>=16 and buffer.readu32(a,0)==0xE7A8CDF1)
+   local lo,hi=buffer.readi32(a,4),buffer.readi32(a,8)
+   assert(lo>=290 and lo<=740 and hi>=700 and hi<=1450 and lo<hi and buffer.readi32(a,12)==0)
+   assert(not protected and not (scene.seated or scene.dead or scene.linked or scene.otherPlayer or scene.animal or scene.hidden))
+   scene.trips=(scene.trips or 0)+1
+   if scene.tripError then error('unavailable') end
+   return not scene.denied
+  end
   if n=='PED::IS_PED_RAGDOLL' then assert(s=='h->b' and p==passer);return scene.loose or false end
   if n=='PED::IS_PED_A_PLAYER' then return scene.otherPlayer or false end
   if n=='PED::IS_PED_IN_ANY_VEHICLE' then return scene.seated or false end
   if n=='PED::IS_PED_HUMAN' then return p==passer and not scene.animal end
-  if n=='ENTITY::GET_ENTITY_COORDS' and scene.target then return scene.target.x+(if scene.stale then 9 else 0),scene.target.y,1 end
+  if n=='ENTITY::GET_ENTITY_COORDS' and scene.target then return scene.target.x+(if scene.stale then 9 else 0),scene.target.y,scene.rootZ or 1 end
   if n=='ENTITY::GET_ENTITY_VELOCITY' then
    assert(s=='h,i32->v3' and a==-1)
    local v=scene.live
@@ -136,6 +145,10 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
    local ox,oy,oz,bone,localDir,scale,byMass,audio,timeScale=...
    assert(ox==0 and oy==0 and oz==0 and bone==0 and not localDir and scale and byMass and not audio and timeScale)
    if scene.refuse then error('unavailable') end
+   if p==passer and out==6 then
+    assert(not protected and not (scene.seated or scene.dead or scene.linked or scene.otherPlayer or scene.hidden or scene.loose))
+    assert(math.abs(b*b+z*z-16)<.001);scene.rescues=(scene.rescues or 0)+1;return
+   end
    scene.thrust={q=p,x=b,y=z,z=out};impacts+=1;return
   end
  end
@@ -302,7 +315,8 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
    elseif scene.target and not scene.noEcho and (p==2 or p==3 and scene.both) then
     local e=scene.target
     buffer.writei32(a,0,1);buffer.writestring(out,0,e.q)
-    buffer.writef32(b,0,e.x);buffer.writef32(b,4,e.y);buffer.writef32(b,8,if p==2 then .58 else 1.17)
+    buffer.writef32(b,0,scene.hitX or e.x);buffer.writef32(b,4,scene.hitY or e.y);buffer.writef32(b,8,scene.hitZ or (if p==2 then .58 else 1.17))
+   elseif scene.otherCar and p==3 then buffer.writei32(a,0,1);buffer.writestring(out,0,car)
    elseif scene.gear and p==3 then buffer.writei32(a,0,1);buffer.writestring(out,0,gear)
    elseif (scene.real and p==3) or (scene.obscured and p==6) then buffer.writei32(a,0,1);buffer.writestring(out,0,crate)
    elseif scene.hitRider and p==4 then
@@ -727,6 +741,82 @@ do
   print('PASS 098 landing',mode)
  end
  wipe();selected=1;h=save
+end
+-- 099: replay the measured vehicle edge and test the pedestrian root
+-- independently from limb positions, delayed physics and protected entities.
+do
+ local save=h;h=0;selected=#fleet-1
+ local function setup(q,dist,side)
+  scene.target=nil;scene.thrust=nil;scene.flow=nil;scene.noEcho=nil;scene.live=nil;scene.accept=nil;scene.kicks=0
+  scene.cross=nil;scene.vertical=nil;scene.wake=nil;scene.launch=nil;protected=false
+  scene.trips=0;scene.rescues=0;scene.hitX=nil;scene.hitY=nil;scene.hitZ=nil;scene.rootZ=nil
+  scene.loose=nil;scene.denied=nil;scene.tripError=nil;scene.both=nil;fixture.dt=nil
+  mounted();go({Z=true},206);assert(ride.kmh==89)
+  scene.target={q=q,x=x+side,y=y+dist}
+ end
+ for _,side in ipairs({-.58,.58}) do
+  for _,dt in ipairs({16,33,50,80}) do
+   setup(car,2.62,side);fixture.dt=dt;scene.hitZ=1.16
+   go({Z=true},1);assert(not ride.safety and not scene.thrust)
+   for j=1,12 do if scene.thrust then break end;go({Z=true},1) end
+   assert(scene.kicks==1 and scene.launch.y>10 and scene.launch.x*side>0 and not ride.safety and scene.target.y-y>=.539)
+   assert(scene.trips==0);leave();print('PASS 099 bumper edge first detected 2.62m out',side,dt)
+  end
+ end
+ for _,vy in ipairs({-20,0}) do
+  setup(car,2.73,.54);scene.flow=vy;fixture.dt=50;go({Z=true},1)
+  assert(not scene.thrust and ride.nearby);scene.target.y-=1;scene.noEcho=true;go({Z=true},1)
+  assert((scene.kicks==1)==(vy<0));leave();print('PASS 099 missing return: tracked approach vs discontinuity',vy)
+ end
+ for _,q in ipairs({car,passer}) do
+  setup(q,2.77,.57);fixture.dt=50;go({Z=true},1);assert(ride.nearby and not scene.thrust)
+  local t=ride.nearby.t;scene.noEcho=true;go({Z=true},1)
+  assert(ride.nearby and ride.nearby.t==t and not scene.thrust and scene.target.y-y>=.539)
+  go({Z=true},1);assert(scene.thrust and scene.kicks==1 and scene.target.y-y>=.539)
+  leave();print('PASS 099 two missing returns, preserve gap and first deadline',q==car)
+ end
+ for _,test in ipairs({'head','ankle','arm','edge','zero','duplicate','already'}) do
+  setup(passer,.89,if test=='edge' then -.68 else .11)
+  scene.hitY=y+.61;scene.hitX=x+.15
+  if test=='head' then scene.hitZ=1.78 elseif test=='ankle' then scene.hitZ=.04
+  elseif test=='arm' then scene.hitX=x+.61 elseif test=='duplicate' then scene.both=true
+  elseif test=='zero' then scene.hitX=0;scene.hitY=0;scene.hitZ=0
+  elseif test=='already' then scene.loose=true end
+  go({Z=true},1)
+  assert(scene.trips==(if scene.loose then 0 else 1) and scene.kicks==1 and not ride.safety and scene.launch.z>2,test)
+  scene.noEcho=true;go({Z=true},1);scene.loose=true;go({Z=true},9)
+  assert(scene.rescues==0 and scene.trips<=1 and ride.bumper.loose and not ride.safety and scene.target.y-y>=.539)
+  leave();print('PASS 099 validated pedestrian body, single fall',test)
+ end
+ for _,fault in ipairs({'linked','dead','otherPlayer','animal','seated','hidden','mission','real','bad','pending','stale','side','overpass','behind','otherCar'}) do
+  setup(passer,.72,.10);scene[fault]=true;protected=fault=='mission';scene.hitX=x+.57;scene.hitZ=.04
+  if fault=='side' then scene.target.x=x+.98 elseif fault=='overpass' then scene.rootZ=3.3
+  elseif fault=='behind' then scene.target.y=y-.18 end
+  go({Z=true},2);assert(scene.trips==0 and not scene.thrust and scene.kicks==0,fault)
+  scene[fault]=nil;protected=false;leave();print('PASS 099 no fall on excluded or uncertain pedestrian',fault)
+ end
+ for _,test in ipairs({'late','denied','tripError','protected','moving','speedKept','pinned'}) do
+  setup(passer,.61,0);fixture.dt=33;scene[test]=true;go({Z=true},1)
+  assert(scene.trips==1 and scene.kicks==1 and scene.thrust and not ride.safety)
+  assert(ride.bumper.fall==(if test=='denied' then 'refus' elseif test=='tripError' then 'indisponible' else 'demande'))
+  if test=='protected' then protected=true elseif test=='moving' then scene.target.y+=.39
+  elseif test=='speedKept' then scene.live={x=2,y=26,z=0} end
+  go({Z=true},11)
+  if test=='pinned' then go({Z=true},32);assert(scene.trips==1 and scene.rescues==1)
+  elseif test=='protected' or test=='moving' then assert(scene.rescues==0)
+  else
+   assert(scene.rescues==(if test=='speedKept' then 0 else 1))
+   local before=scene.kicks;scene.loose=true;go({Z=true},1)
+   assert(scene.kicks==before+1 and scene.launch.z>2 and ride.bumper.loose)
+   if test=='speedKept' then assert(scene.launch.y==26 and scene.launch.x==2) end
+  end
+  assert(scene.trips==1 and scene.kicks<=6);scene[test]=nil;protected=false;leave();print('PASS 099 bounded transition',test)
+ end
+ for _,side in ipairs({-.91,.91}) do
+  setup(car,.61,side);go({Z=true},2);assert(not scene.thrust and ride.safety);leave();print('PASS 099 no distant side swipe',side)
+ end
+ scene.target=nil;scene.loose=nil;scene.live=nil;scene.kicks=0;scene.thrust=nil;scene.noEcho=nil;fixture.dt=nil
+ selected=1;h=save
 end
 -- 094: pure Luau, no device ownership or disabling the native LOOK actions.
 do
