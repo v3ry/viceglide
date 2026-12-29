@@ -6,7 +6,7 @@ from tempfile import NamedTemporaryFile
 mock = """
 local t,k,x,y,h,c,water,available,attached=0,{},0,0,0,0,false,true,false
 local tick,unload,wall,busy,count=nil,nil,false,0,0
-local function require(n) return {new=function() return {asked={},leftover={},hold=function(self,o) self.obj=o end,target=function() return {},{} end,clock=0,next_spawn=0,stage='none',call=function() count+=1;return true,if count<=busy then 0 else 1 end,update=function(self,dt,want) self.clock+=dt;if want and self.clock>=self.next_spawn then local _,q=self:call('VISE::_CREATE_OBJECT','u64,v3,b->i32','v3_mr01',1,2,3,false);if q==1 then self:take(77) end end end,remove=function(self) self.obj=nil;self.stage='none' end} end} end
+local function require(n) return {new=function() return {asked={},leftover={},hold=function(self,o) self.obj=o end,target=function() return {},{} end,clock=0,next_spawn=0,stage='none',call=function(self,what,sig,hash) assert(hash==self.model and hash==self.models[1] and self.model_i==1);count+=1;return true,if count<=busy then 0 else 1 end,update=function(self,dt,want) self.clock+=dt;if want and self.clock>=self.next_spawn then local _,q=self:call('VISE::_CREATE_OBJECT','u64,v3,b->i32',self.model,1,2,3,false);if q==1 then self:take(77) end end end,remove=function(self) self.obj=nil;self.stage='none' end} end} end
 local valid=true
 local fixture={dict='v3_mr01_rider071',plays={},owned=false,clip=nil,delay=0,stops=0}
 local ids={'skel_l_foot','skel_l_thigh','skel_l_calf','skel_r_foot','skel_r_thigh','skel_r_calf','skel_l_hand','skel_r_hand'}
@@ -68,7 +68,18 @@ local function noCameraBus() fixture.bus+=1;error('unexpected camera event') end
 local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=function(key,field)
   assert(key==fixture.spec and field=='time_between_shots')
   if fixture.interval then return {value=fixture.interval} end
- end}},gameui={phone={is_open=function() return k.phone end}},ui={on_hud=function(fn) hud=fn end,viewport_size=function() return 1920,1080 end,draw_line=function(s,t) fixture.dot={s,t} end},joaat=function(n) return table.find(ids,n) or n end,anim={
+ end}},gameui={phone={is_open=function() return k.phone end}},storage={get=function(id) assert(id=='garage_id');return fixture.stored end,
+ set=function(id,value) assert(id=='garage_id');if fixture.writeError then return false end;fixture.stored=value;fixture.saves=(fixture.saves or 0)+1;return true end},
+ ui={on_hud=function(fn) hud=fn end,viewport_size=function() return fixture.width or 1920,fixture.heightPx or 1080 end,
+ draw_rect=function(x1,y1,w1,h1,r,g,b,a,round)
+  assert(x1>0 and y1>0 and w1>0 and h1>0 and x1+w1<=(fixture.width or 1920) and y1+h1<=(fixture.heightPx or 1080))
+  assert(r>=0 and r<=1 and g>=0 and g<=1 and b>=0 and b<=1 and a>=0 and a<=1)
+  if fixture.capture then table.insert(fixture.capture,{'rect',x1,y1,w1,h1,r,g,b,a,round}) end
+ end,draw_text_px=function(x1,y1,text,size,r,g,b,a,wt,align)
+  assert(type(text)=='string' and x1>0 and y1>0 and r<=1 and g<=1 and b<=1 and a<=1 and wt<=2 and align<=2 and size>0)
+  if fixture.capture then table.insert(fixture.capture,{'text',x1,y1,text,size,r,g,b,a,wt,align}) end
+  return true
+ end,draw_line=function(s,t) fixture.dot={s,t} end},joaat=function(n) return table.find(ids,n) or n end,anim={
  pose={is_available=function() return not fixture.noAPI end,
  set_many=function(p,rows,o)
   assert(p==player and #p==16 and o.ttl==180 and not o.additive and o.weight==1 and not locked and render)
@@ -195,7 +206,9 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
  elseif n=='ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE' then return mockBone(a)
  elseif n=='ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS' then return a,b,z
  elseif n=='ENTITY::DOES_ENTITY_EXIST' then return not (scene.gone and p==car)
- elseif n=='STREAMING::IS_MODEL_VALID' then return valid
+ elseif n=='STREAMING::IS_MODEL_VALID' then return valid and p~=fixture.missing
+ elseif n=='STREAMING::REQUEST_MODEL' then fixture.requested=p
+ elseif n=='STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED' then fixture.released=p
  elseif n=='STREAMING::HAS_MODEL_LOADED' then return available
  elseif n=='MISC::GET_GAME_TIMER' then return t
  elseif n=='PLAYER::PLAYER_PED_ID' then return player
@@ -204,13 +217,15 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
  elseif n=='ENTITY::GET_ENTITY_HEADING' then return h
  elseif n=='ENTITY::SET_ENTITY_HEADING' then assert(p==77);h=a
  elseif n=='ENTITY::GET_ENTITY_COORDS' then if p==player and attached and fixture.dx then return x+fixture.dx,y,1 end;if p==player and not attached and fixture.px then return fixture.px+(fixture.dx or 0),fixture.py,fixture.height or 1 end;return x,y,if p==player then 1 else 0
- elseif n=='ENTITY::SET_ENTITY_COORDS_NO_OFFSET' then if p==player then assert(not attached and not render and out and select(1,...) and not select(2,...) and z==(fixture.height or 1));fixture.px,fixture.py=a,b;fixture.writes+=1 else assert(p==77);x,y=a,b;c+=1 end
+ elseif n=='ENTITY::SET_ENTITY_COORDS_NO_OFFSET' then if p==player then assert(not attached and not render and out and select(1,...) and not select(2,...) and z==(fixture.height or 1));fixture.px,fixture.py=a,b;fixture.writes+=1 else assert(p==77);if not fixture.freezeWheel then x,y=a,b end;c+=1 end
  elseif n=='ENTITY::ATTACH_ENTITY_TO_ENTITY' then assert(p==player and a==77 and b==-1);attached=true
   fixture.ox=z;fixture.oy=out;fixture.z=select(1,...);fixture.count=(fixture.count or 0)+1
  elseif n=='ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY' then if p==player then return attached end;return p==gear and a==player and scene.gear==true
  elseif n=='ENTITY::GET_ENTITY_MODEL' then return '0x000000000000002A'
  elseif n=='ENTITY::DETACH_ENTITY' then assert(p==player);fixture.detaches+=1;attached=false;fixture.px,fixture.py=x,y;fixture.vx,fixture.vy=0,0
- elseif n=='MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD' then return true
+ elseif n=='MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD' then
+  if fixture.floorTests then fixture.floorTests+=1;if fixture.floorTests==fixture.hole then return false end end
+  return true
  elseif n=='SHAPETEST::START_SHAPE_TEST_LOS_PROBE' then return 1
  elseif n=='WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX' then return if scene.armed then weapon else string.rep(string.char(0),16)
  elseif n=='SHAPETEST::START_SHAPE_TEST_CAPSULE' then
@@ -357,6 +372,119 @@ end
 local function leave()
  go({NUMPAD5=true},1);go({},2);assert(not rider and not attached and not fixture.owned and not fixture.alt and not fixture.batch and not render and not locked)
 end
+-- 095: instrument the shipped HUD rather than substitute the commanded speed.
+do
+ local function display(tag)
+  fixture.capture={};hud();assert(not (ride and ride.dialFault),'dial exception')
+  local result={}
+  for _,row in ipairs(fixture.capture) do
+   if tag then print('SCREEN '..tag..'|'..table.concat(row,'|')) end
+   if row[1]=='text' then result[row[4]]=true end
+  end
+  fixture.capture=nil;return result
+ end
+ assert(not next(display()));mounted();assert(ride.canPick and ride.showMeter)
+ assert(display()['0'] and display()['MAX  25']);print('PASS HUD only while riding, zero at rest')
+ go({NUMPAD1=true},2);assert(ride.choice==#fleet and display()['108'])
+ go({NUMPAD8=true},2);assert(not ride.choice and ride.index==1);leave()
+ mounted();go({NUMPAD3=true},18);assert(ride.choice==2)
+ go({},36);assert(ride and ride.checked and ride.index==2 and ride.profile.id=='v8s' and fixture.stored=='v8s' and model=='v3_mr_v8s' and prop.model==model)
+ assert(fixture.saves==1);leave();assert(preference()==2)
+ mounted();assert(ride.index==2 and fixture.saves==1)
+ go({LS=true,DPAD_RIGHT=true},1);go({},42);assert(ride.index==3 and fixture.stored=='v9')
+ go({LS=true,LB=true,DPAD_RIGHT=true},1);assert(not ride.choice and not next(display()));go({},17)
+ go({phone=true,NUMPAD1=true},3);assert(not ride.choice and not next(display()));go({},20)
+ go({RMB=true,NUMPAD3=true},3);assert(not ride.choice);go({},15);leave()
+ print('PASS garage wrap, cancellation, cached hash, saved choice, controller, phone, Taxi and aim')
+ mounted();fixture.missing='v3_mr_aero';go({NUMPAD3=true},1);go({},36);assert(ride.index==3 and not ride.choice and not ride.pending and fixture.stored=='v9');fixture.missing=nil
+ available=false;go({NUMPAD3=true},1);go({},26);assert(ride.pending=='v3_mr_aero' and display()['CHARGEMENT'])
+ go({},110);assert(ride.index==3 and not ride.pending and fixture.released=='v3_mr_aero');available=true;leave()
+ fixture.missing='v3_mr_v9';mounted();assert(ride.index==1 and fixture.stored=='mr01');leave();fixture.missing=nil
+ fixture.stored='bogus';assert(preference()==1);fixture.stored='mr01'
+ print('PASS VFS missing, timeout, cancellation and safe fallback')
+ local vmax={25,35,45,55,60,70,90,107,108};assert(#fleet==#vmax)
+ for i,f in ipairs(fleet) do
+  for _,delta in ipairs({10,16,33,50,80}) do
+   selected=i;mounted();fixture.dt=delta;assert(ride.index==i and f.limit==vmax[i] and model==f.asset)
+   go({NUMPAD8=true},math.ceil(12500/delta))
+   assert(ride and ride.checked and ride.kmh==f.limit and speed==f.limit/3.6 and ride.peak==f.limit,'cruise '..f.id..' '..delta..' '..tostring(ride and ride.kmh)..' '..tostring(speed*3.6))
+   local oldx,oldy,trip=x,y,ride.trip
+   local steps=math.ceil(1200/delta);go({W=true,NUMPAD3=true},steps)
+   local dist=math.sqrt((x-oldx)^2+(y-oldy)^2)
+   local kmh=dist*3600/(delta*steps)
+   assert(math.abs(kmh-vmax[i])<.0001 and math.abs(ride.trip-trip-dist)<.001 and not ride.choice)
+   assert(display()[tostring(f.limit)] and display()['MAX  '..f.limit])
+   if delta==33 then print(string.format('MEASURE %s %.4f km/h, %d km/h displayed, %.2f m',f.id,kmh,ride.kmh,ride.trip)) end
+   local h0=ride.h;go({Q=true,W=true},6);assert(ride.h>h0 and speed>0);go({D=true,W=true},12);assert(ride.h<h0)
+   go({S=true},math.ceil(8000/delta));assert(speed==0 and ride.kmh==0 and ride.peak==f.limit and ride.clip=='support')
+   fixture.dt=nil;leave();print('PASS measured cap, HUD, distance, turn, brake',f.id,delta)
+  end
+ end
+ -- Clearance, readback, reticle, and degraded timing on the fastest model.
+ local function fast()
+  selected=#fleet;mounted();go({Z=true},220);assert(ride.kmh==108 and ride.trip>100)
+ end
+ fast()
+ for n=1,360 do
+  fixture.dt=({8,13,16,75,8,50,33,12,10,20,65})[n%11+1]
+  go({Z=true},1);assert(ride and ride.kmh==108 and ride.peak==108,'variable dt '..n..' '..tostring(ride and ride.kmh))
+ end
+ local prev=ride.trip;fixture.dt=0;go({NUMPAD1=true},28);assert(ride.trip==prev and not ride.choice)
+ fixture.dt=50;local ox,oy=x,y;scene.pending=true;go({Z=true},4);assert(x==ox and y==oy and ride.kmh==0)
+ scene.pending=false;go({Z=true},2);assert(speed==0 and ride.safety and x==ox and y==oy)
+ assert(display()['OBSTACLE']);go({},9);assert(not ride.safety);leave();fixture.dt=nil
+ print('PASS variable FPS, frozen time, late capsule, no distance debt')
+ fast();fixture.dt=80;fixture.floorTests=0;fixture.hole=4;ox,oy=x,y;go({Z=true},1)
+ assert(ride.safety and ride.kmh==0 and x==ox and y==oy and fixture.floorTests==4)
+ fixture.floorTests,fixture.hole,fixture.dt=nil,nil,nil;leave()
+ print('PASS intermediate road failure at 108 km/h rejects entire step')
+ fast();ox,oy=x,y;fixture.dt=201;go({Z=true},1);assert(ride.kmh==0 and x==ox and y==oy and ride.safety)
+ fixture.dt=nil;leave();print('PASS frame hitch invalidates the sweep and speed sample')
+ fast();scene.armed=true;go({Z=true,RMB=true,scoped=true},12);assert(ride.gun and display()['108'] and ride.marker and fixture.dot)
+ scene.car=true;go({Z=true,RMB=true,scoped=true},2);assert(ride.safety and ride.kmh==0 and speed==0);scene.car=nil;scene.armed=nil;leave()
+ print('PASS max speed + weapon + car: overlay, reticle, stop')
+ fast();scene.noProbe=true;ox,oy=x,y;go({Z=true},1);assert(ride.safety and ride.kmh==0 and x==ox and y==oy);scene.noProbe=nil;leave()
+ print('PASS no capsule handle at 108 km/h: stopped before travel')
+ fast();wall=true;ox,oy=x,y;go({Z=true},5);assert(ride.safety and speed==0 and x==ox and y==oy);wall=false;leave()
+ print('PASS wall at 108 km/h and held throttle')
+ selected=6;mounted()
+ for _,res in ipairs({{640,480},{1280,720},{1920,1080},{3440,1440},{3840,2160}}) do
+  fixture.width,fixture.heightPx=res[1],res[2];assert(display()['KingSong  S22 Pro+'])
+ end
+ fixture.width,fixture.heightPx=nil,nil
+ local before=fixture.saves;go({NUMPAD1=true},1);go({NUMPAD1=true},4);go({},1);go({NUMPAD3=true},1);assert(not ride.choice and fixture.saves==before)
+ go({},1);go({NUMPAD1=true},1);available=false;go({},28);assert(ride.pending);unload('reload');assert(not rider and not attached and not next(display()))
+ available=true;fixture.writeError=true;selected=1;mounted();assert(fixture.stored=='s22' and ride.index==1);leave();fixture.writeError=nil
+ print('PASS HUD viewport scaling, cycle back, unload while waiting, storage failure')
+ selected=#fleet;mounted();go({DECIMAL=true},5);assert(ride.city and display()['VILLE  25'])
+ go({Z=true},220);go({DECIMAL=true,Z=true},6);assert(ride.city and speed==25/3.6 and ride.kmh==25)
+ go({S=true},65);go({},15);go({LS=true,LB=true,DPAD_DOWN=true},3);assert(ride.city);go({},50);assert(ride.canPick)
+ go({LS=true,DPAD_DOWN=true},2);assert(not ride.city and display()['MAX  108']);go({Z=true},180);assert(ride.kmh==108);leave()
+ print('PASS optional stationary city limiter, held keys, no Taxi overlap and original ceiling restored')
+ selected=9;mounted();local modern=vise.ui.draw_text_px;local calls={}
+ vise.ui.draw_text_px=function()return false end
+ vise.ui.draw_text=function(a,b,msg,r,g,blue,alpha)assert(r<=1 and alpha<=1);calls[msg]=true end
+ go({Z=true},195);hud();fixture.capture={};hud();assert(ride.basic and calls['INMOTION  P6 piste'] and calls['KM/H'] and calls['MAX 108'] and calls['PIC 108'] and #fixture.capture==4+#segments[2]+#segments[1]+#segments[9],'segments '..#fixture.capture)
+ fixture.capture=nil;vise.ui.draw_text_px=nil;go({S=true},100);go({},25);go({NUMPAD1=true},1);hud();assert(calls['Choix'] and calls['KingSong  F18']);leave()
+ vise.ui.draw_text_px=modern;vise.ui.draw_text=nil;print('PASS primitive speedometer when the bridge rejects or lacks sized fonts')
+ selected=2;mounted();go({NUMPAD1=true},1);go({NUMPAD1=true,NUMPAD3=true},26);assert(not ride.choice and ride.index==2)
+ go({},2);go({LS=true,DPAD_RIGHT=true,DPAD_DOWN=true},25);assert(not ride.choice and not ride.city);leave()
+ print('PASS reject ambiguous garage shortcuts')
+ selected=9;mounted();go({Z=true},220);local savedX=x;local savedY=y;local writes=c
+ x+=7;go({Z=true},2);assert(not ride and not rider and not attached and x==savedX+7 and y==savedY and c==writes)
+ print('PASS no pullback or odometer spike on external displacement')
+ selected=2;mounted();fixture.freezeWheel=true;go({Z=true},11);assert(ride.kmh==0 and ride.trip==0 and speed>0)
+ go({Z=true},20);assert(not ride and not rider and not attached);fixture.freezeWheel=false
+ print('PASS ignored motion reads zero, cannot accumulate a delayed jump')
+ selected=6;mounted();local orig=vise.ui.draw_text_px;vise.ui.draw_text_px=function()error('forced HUD outage')end
+ hud();assert(ride.dialFault);go({Z=true},185);assert(ride.kmh==70 and ride.checked);leave();vise.ui.draw_text_px=orig
+ print('PASS drawing error does not interrupt the ride or persist on next mount')
+ selected=3;mounted();assert(not ride.dialFault and display()['MAX  45']);go({NUMPAD3=true},1);available=false;go({},28)
+ assert(ride.pending);go({Z=true},2);assert(not ride.choice and not ride.pending and fixture.released=='v3_mr_aero' and ride.index==3);available=true;leave()
+ print('PASS rolling during load releases only the preview model')
+ selected=1
+end
+
 -- 094: pure Luau, no device ownership or disabling the native LOOK actions.
 do
  for _,dt in ipairs({10,25,50}) do
@@ -754,8 +882,8 @@ print('PASS numpad, mount direction, steering, braking, obstacle, cleanup, timeo
 assert(fixture.lookBlocks==0 and fixture.bus==0 and not fixture.invalidRead,fixture.invalidRead or 'camera ownership')
 print('PASS whole suite without taking LOOK controls or opening the input bridge')
 """
-script=(Path(__file__).resolve().parent/'scripts/monoroue.luau').read_text(encoding='utf-8')
-with NamedTemporaryFile(mode='w',suffix='.luau',delete=False) as f:
+script=Path(__file__).resolve().with_name('scripts').joinpath('monoroue.luau').read_text(encoding='utf-8')
+with NamedTemporaryFile(mode='w',encoding='utf-8',suffix='.luau',delete=False) as f:
     f.write(mock + script + tests)
 try: run([argv[1],f.name],check=True)
 finally: Path(f.name).unlink()

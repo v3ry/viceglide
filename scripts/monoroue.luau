@@ -1,14 +1,50 @@
--- MR01 0.9.4 | VISE 1.2.0 | story mode only
--- ZQSD/WASD / LX,LY : conduite | Tab/L1, RMB/L2, LMB/R2, R/Cercle | Numpad 5 : monter / descendre | 8 : accelerer | 2 : freiner | 4 / 6 : tourner | 0 : vue
+-- MR01 0.9.5 | VISE 1.2.0 | story mode only
+-- ZQSD/WASD / LX,LY : conduite | Tab/L1, RMB/L2, LMB/R2, R/Cercle | Numpad 5 : monter / descendre | 8 : accelerer | 2 : freiner | 4 / 6 : tourner | 0 : vue | 1/3 : garage | decimal : limite ville
 local Body = require("body_prop")
 local function log(m) vise.log('MR01: '..m) end
 local call=vise.native.call
 local key=vise.input.is_down
+-- 095: IDs are stable storage keys. Riding speed, never free spin. P6 is a
+-- particular track run, not the manufacturer's theoretical ceiling. See README.
+-- Acceleration and emergency braking are gameplay tuning, in m/s².
+local fleet={
+ {id='mr01',name='MR01',make='Leonida',asset='v3_mr01',limit=25,accel=2.2,brake=5.0,rgb={131,236,223}},
+ {id='v8s',name='V8S',make='INMOTION',asset='v3_mr_v8s',limit=35,accel=2.05,brake=4.3,rgb={121,195,255}},
+ {id='v9',name='V9',make='INMOTION',asset='v3_mr_v9',limit=45,accel=2.45,brake=4.9,rgb={254,132,110}},
+ {id='aero',name='AERO',make='NOSFET',asset='v3_mr_aero',limit=55,accel=3.0,brake=5.6,rgb={161,238,136}},
+ {id='s16',name='S16 Pro',make='KingSong',asset='v3_mr_s16',limit=60,accel=3.15,brake=5.7,rgb={255,195,91}},
+ {id='s22',name='S22 Pro+',make='KingSong',asset='v3_mr_s22',limit=70,accel=3.45,brake=6.1,rgb={255,116,104}},
+ {id='v13',name='V13',make='INMOTION',asset='v3_mr_v13',limit=90,accel=3.5,brake=6.25,rgb={176,154,250}},
+ {id='f18',name='F18',make='KingSong',asset='v3_mr_f18',limit=107,accel=4.5,brake=6.8,rgb={106,218,255}},
+ {id='p6',name='P6 piste',make='INMOTION',asset='v3_mr_p6',limit=108,accel=5.1,brake=7.15,rgb={255,155,72}},
+ }
+local function preference()
+ if vise.storage and vise.storage.get then
+  local ok,id=pcall(vise.storage.get,'garage_id')
+  if ok then for i,f in ipairs(fleet) do if f.id==id then return i end end end
+ end
+ return 1
+end
+local selected=preference()
+local function remember(i)
+ if vise.storage and vise.storage.set then
+  local ok,wrote=pcall(vise.storage.set,'garage_id',fleet[i].id)
+  if not ok or not wrote then log('garage : choix non persiste') end
+ end
+end
+local function validModel(i)
+ return call('STREAMING::IS_MODEL_VALID','u64->b',vise.mm3_64(fleet[i].asset))
+end
 local PROP='v3_mr01'
 local prop=Body.new({models={PROP},bone=-1,log=log})
 local ride=nil
 -- Use Body only for streaming, asynchronous acquisition and deletion.
-function prop:take(obj)
+function prop:take(obj,answerModel)
+ -- An earlier cancelled request can finish during a new mount. BodyProp
+ -- identifies its own reply; never install it under another speed profile.
+ if answerModel and answerModel~=self.model then
+  self:drop(obj);log('ancienne demande de roue liberee');return
+ end
  self:hold(obj);self.tries=0
  self.stage='vehicle'
  call('ENTITY::SET_ENTITY_COLLISION','h,b,b,b->',obj,false,false,false)
@@ -66,6 +102,7 @@ local function mount(p)
  local gz=floorAt(x,y,z+.25)
  if not gz or not (z-gz>.55 and z-gz<1.5) then tell('Sol non detecte');error('ground') end
  ride={stand=z-gz,oy=-.036,trimmed={},retried={},observed={},x=x,y=y,z=gz,h=call('ENTITY::GET_ENTITY_HEADING','h->f32',p),obj=prop.obj,time=0,report=0,push=0,travel=0}
+ ride.profile=fleet[selected];ride.index=selected;ride.trip,ride.peak,ride.kmh,ride.metres,ride.elapsed=0,0,0,0,0
  place(ride)
  anchor(p,ride,0,true)
  log(string.format('pilote sur roue, hauteur %.3f',ride.height))
@@ -473,22 +510,33 @@ local function clearPath(r,p,want)
   if waiting and r.time-batch.time<.25 then return false,batch.hit or batch.invalid end
   if waiting or r.time-batch.time>=.16 then batch.invalid=true end
   clear=not waiting and not batch.recheck and not batch.invalid and not batch.hit and r.time-batch.time<.16 and math.abs(r.h-batch.h)<.20
+  if clear and want then
+   -- Never consume clearance from the previous ray if the new end point
+   -- leaves the tested capsule. Delayed probes do not create distance debt.
+   local ds=speed*(r.driveDt or 0)
+   local dx,dy=r.x-batch.x-math.sin(r.h)*ds,r.y-batch.y+math.cos(r.h)*ds
+   local along=dy*math.cos(batch.h)-dx*math.sin(batch.h)
+   local lateral=math.abs(dx*math.cos(batch.h)+dy*math.sin(batch.h))
+   if along>batch.reach-.24 or lateral>.16 or math.abs(r.z-batch.z)>.30 then clear=false end
+  end
   r.probes=nil
  end
  local blocked=r.time<(r.blockedUntil or 0) or (batch and (batch.hit or batch.invalid))
  if want then
   local fx,fy=-math.sin(r.h),math.cos(r.h)
-  local reach=.72+.105*speed
+  -- Each result is evaluated one frame later. Include travel both at
+  -- issuance and on receipt (2 x 80 ms), with headroom for acceleration.
+  local reach=.72+.17*speed
   local extra=r.extraProbe
   if extra then
    local ok,linked=pcall(carriedObject,r,p,extra)
    if not r.gun or not ok or not linked then extra=nil;r.extraProbe=nil end
   end
-  local nextBatch={h=r.h,time=r.time,x=r.x,y=r.y,z=r.z,armed=r.gun,exclude=extra}
-  -- The previous pass has cleared the next .24 m before the wheel advances.
+  local nextBatch={reach=reach,h=r.h,time=r.time,x=r.x,y=r.y,z=r.z,armed=r.gun,exclude=extra}
+  -- The previous pass has cleared the next displacement before we advance.
   -- During continuous forward fire sweep toward the front of the rider, not
   -- out from the chest. Keep close coverage on startup, turns and after a gap.
-  local forward=r.gun and clear and not blocked and r.travel>0 and math.abs(batch.h-r.h)<.035 and speed>1
+  local forward=r.gun and speed<=25/3.6 and clear and not blocked and r.travel>0 and math.abs(batch.h-r.h)<.035 and speed>1
   if forward then reach=math.max(.92,reach) end
   -- A hit on the held weapon is not clearance. Require a second forward sweep
   -- ignoring that exact handle in the same batch, without masking world props.
@@ -656,14 +704,122 @@ local function aimArms(p,r,dt,wheel)
   r.armAt=r.time+.7
  end
 end
-if vise.ui and vise.ui.on_hud and vise.ui.viewport_size and vise.ui.draw_line then
+-- Read back the live root, independent of the requested speed, rider IK and
+-- variable frame times. Discard the first sample, stalls and discontinuities.
+local function sample(r,now)
+ local x,y=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',r.obj,true)
+ -- Stop rather than snapping a moved or stuck prop back to our planned
+ -- line. Allow one complete 80 ms frame for asynchronous world readback.
+ local drift=(x-r.x)^2+(y-r.y)^2
+ if drift~=drift or drift>(r.profile.limit/3.6*.08+.32)^2 then return false end
+ -- Position sampled on this tick was committed during the PREVIOUS one.
+ -- Pair it with that step's duration or uneven FPS distort the peak.
+ local gap=now-(r.meterAt or now)
+ local dt=r.stepMs or 0
+ local ds=if r.meterX then math.sqrt((x-r.meterX)^2+(y-r.meterY)^2) else 0
+ r.meterX,r.meterY,r.meterAt=x,y,now
+ if gap<=0 or gap>150 or dt<=0 or dt>150 or ds~=ds or ds>r.profile.limit/3.6*(r.stepDt or .08)+.085 then
+  r.metres,r.elapsed,r.kmh,r.stillMs=0,0,0,0;return
+ end
+ r.trip+=ds;r.metres+=ds;r.elapsed+=dt
+ r.stillMs=if ds<.0005 then (r.stillMs or 0)+dt else 0
+ if (speed==0 and ds<.005) or r.stillMs>=120 then r.kmh=0;r.metres=0;r.elapsed=0
+ elseif r.elapsed>=120 then
+  local value=math.min(r.profile.limit,3600*r.metres/r.elapsed)
+  r.kmh=math.floor(value+.5);r.peak=math.max(r.peak,r.kmh)
+  r.metres,r.elapsed=0,0
+ end
+end
+-- An older overlay bridge may draw primitives but return false for sized
+-- type. Keep a legible digital speed without external fonts, files or hooks.
+local segments={'abcdef','bc','abdeg','abcdg','bcfg','acdfg','acdefg','abc','abcdefg','abcdfg'}
+local strips={{4,0,15,4},{19,3,4,16},{19,22,4,16},{4,37,15,4},{0,22,4,16},{0,3,4,16},{4,18.5,15,4}}
+local function basicDial(r,f,w,h,ink)
+ local ui=vise.ui;if not ui.draw_text then return end
+ local u=math.clamp(math.min(w/650,h/680),.85,1.8)
+ local x,y=w-299*u,h-173*u
+ local function bar(a,b,ww,hh,c,o)
+  ui.draw_rect(x+a*u,y+b*u,ww*u,hh*u,c[1]/255,c[2]/255,c[3]/255,o,1.8*u)
+ end
+ local function label(a,b,word,c)
+  ui.draw_text(x+a*u,y+b*u,word,c[1]/255,c[2]/255,c[3]/255,1)
+ end
+ local white={246,251,255};local accent=f.rgb
+ bar(0,0,264,135,{7,17,28},.89);bar(13,11,4,15,accent,1)
+ label(25,9,f.make..'  '..f.name,white)
+ local digits=tostring(if r.choice then f.limit else r.kmh)
+ for i=1,#digits do
+  local lit=segments[string.byte(digits,i)-47]
+  for j=1,#lit do
+   local q=strips[string.byte(lit,j)-96]
+   bar(14+(i-1)*29+q[1],40+q[2],q[3],q[4],if r.choice then accent else white,1)
+  end
+ end
+ label(104,59,'KM/H',white)
+ local percent=if r.choice then (r.time-r.pickAt)/1.15 else r.kmh/(if r.city then 25 else f.limit)
+ bar(14,92,235,5,white,.16)
+ if percent>0 then bar(14,92,235*math.min(percent,1),5,ink,1) end
+ if r.choice then
+  label(166,36,'MAX',accent);label(153,60,if r.pending then 'Attente' else 'Choix',white)
+  label(14,105,'1/3 ou L3 + > : changer',white)
+ else
+  label(163,36,if r.city then 'VILLE 25' else 'MAX '..f.limit,accent)
+  label(163,61,if r.safety then 'STOP' elseif r.braking then 'FREIN' else 'PIC '..r.peak,ink)
+  label(14,105,if r.canPick then '1/3 : roue' else 'TRAJET',white)
+  label(147,105,if r.trip>=1000 then string.format('%.2f km',r.trip/1000) else string.format('%d m',r.trip),white)
+ end
+end
+local function dial(r) -- always pixel coordinates, colours normalized per SDK
+ local ui=vise.ui
+ if not r.showMeter or not r.render or r.camGood==false or not ui.draw_rect then return end
+ local w,h=ui.viewport_size();if not w or not h or w<320 or h<200 then return end
+ local u=math.min(math.max(h/1080,.85),w/1100,h/560);local x,y=w-320*u,h-205*u
+ local f=if r.choice then fleet[r.choice] else r.profile
+ local c=f.rgb;local light={246,251,255};local muted={177,196,211}
+ local function rect(a,b,s,t,col,alpha,round)
+  ui.draw_rect(x+a*u,y+b*u,s*u,t*u,col[1]/255,col[2]/255,col[3]/255,alpha/255,(round or 0)*u)
+ end
+ local function text(a,b,label,size,col,weight,align)
+  return ui.draw_text_px(x+a*u,y+b*u,label,size*u,col[1]/255,col[2]/255,col[3]/255,1,weight or 1,align or 0)
+ end
+ local frac=math.clamp(r.kmh/(if r.city then 25 else f.limit),0,1)
+ local ink=if r.safety then {255,114,95} elseif frac>=.9 then {255,196,90} else c
+ if r.basic or not ui.draw_text_px then basicDial(r,f,w,h,ink);return end
+ rect(0,0,264,139,{7,17,28},225,13)
+ rect(15,15,4,15,c,255,2)
+ if not text(27,11,f.make..'  '..f.name,16,light,2) then r.basic=true;basicDial(r,f,w,h,ink);return end
+ text(248,12,string.format('%02d / %02d',r.choice or r.index,#fleet),13,c,1,2)
+ if r.choice then
+  text(15,33,tostring(f.limit),47,c,2)
+  text(248,41,'MAX   KM/H',14,muted,1,2)
+  text(248,62,if r.pending then 'CHARGEMENT' else 'SELECTION',13,c,2,2)
+  rect(15,94,234,5,muted,54,2)
+  rect(15,94,math.max(1,234*math.clamp((r.time-r.pickAt)/1.15,0,1)),5,c,255,2)
+  text(15,109,'1/3 : choix   ·   Rouler pour annuler',13,light)
+  return
+ end
+ text(14,32,tostring(r.kmh),50,light,2)
+ text(116,58,'KM/H',14,muted,1)
+ text(248,42,if r.city then 'VILLE  25' else 'MAX  '..f.limit,16,c,2,2)
+ text(248,65,if r.safety then 'OBSTACLE' elseif r.braking then 'FREIN' else 'PIC  '..r.peak,13,ink,1,2)
+ rect(15,94,234,5,muted,54,2)
+ if frac>0 then rect(15,94,math.max(1,234*frac),5,ink,255,2) end
+ if r.canPick then text(15,109,if f.limit==25 then '1/3 ou L3 + > : roue' elseif r.city then '1/3 : roue    . : libre' else '1/3 : roue    . : ville',14,c,1)
+ else text(15,109,if r.gun then 'VISEE' else 'TRAJET',13,muted,1) end
+ local trip=if r.trip>=1000 then string.format('%.2f km',r.trip/1000) else string.format('%d m',math.floor(r.trip))
+ text(248,108,trip,14,light,2,2)
+end
+if vise.ui and vise.ui.on_hud and vise.ui.viewport_size then
  vise.ui.on_hud(function()
+  if ready and ride and not ride.dialFault then
+   local ok,e=pcall(dial,ride);if not ok then ride.dialFault=true;log('compteur suspendu : '..tostring(e)) end
+  end
   local m=ride and ride.gun and ride.armOwned and ride.marker
-  if not m then return end
+  if not m or not vise.ui.draw_line then return end
   local w,h=vise.ui.viewport_size();if not w or w<=0 or h<=0 then return end
   local x,y=m[1]*w,m[2]*h;local s=math.clamp(h/850,1,2)
-  vise.ui.draw_line(x-s,y,x+s,y,12,16,19,205,5*s)
-  vise.ui.draw_line(x-s,y,x+s,y,255,if m[3] then 247 else 155,if m[3] then 225 else 38,251,2.4*s)
+  vise.ui.draw_line(x-s,y,x+s,y,12/255,16/255,19/255,205/255,5*s)
+  vise.ui.draw_line(x-s,y,x+s,y,1,if m[3] then 247/255 else 155/255,if m[3] then 225/255 else 38/255,251/255,2.4*s)
  end)
 end
 local function dropClips(p,r)
@@ -1065,8 +1221,52 @@ local function guardRide(p,r)
  assert(err<.31 and d[1]>l[1],'appuis perdus pendant visee')
  r.guardAt=r.time+.08
 end
+-- Only operate from a stationary support pose. A new choice previews for
+-- 1.15 seconds. Stream it before detaching, and release cancelled requests.
+local function cancelChoice(r)
+ if r.pending then pcall(call,'STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED','u64->',r.pending) end
+ r.pending=nil;r.choice=nil
+end
+local function garage(r,gas,brake,steer,wheel)
+ local phone=vise.gameui and vise.gameui.phone
+ r.showMeter=not wheel and r.time>=(r.wheelGrace or 0) and not (phone and phone.is_open and phone.is_open())
+  and ownView(r) and call('CAMERA::IS_SCREEN_FADED_IN','->b')
+  and not call('ANIMSCENE::_IS_CUTSCENE_PLAYING','->b') and not call('CAMERA::IS_CINEMATIC_CAM_RENDERING','->b')
+ r.braking=brake and speed>0
+ r.canPick=r.showMeter and r.checked and r.clip=='support' and not r.blend and not r.gun and not r.action
+  and not r.magazine and not r.loading and not r.returning and not r.safety and not gas and not brake and steer==0 and speed==0 and r.actual<.35 and r.kmh==0
+ local prev=key('NUMPAD1');local nxt=key('NUMPAD3') or (pad('LS') and pad('DPAD_RIGHT') and not pad('LB') and not pad('DPAD_LEFT'))
+ local step=(if nxt and not r.nextKey then 1 else 0)-(if prev and not r.prevKey then 1 else 0)
+ local city=key('DECIMAL') or (pad('LS') and pad('DPAD_DOWN') and not pad('LB') and not pad('DPAD_LEFT'))
+ local toggleCity=city and not r.cityKey
+ r.nextKey,r.prevKey,r.cityKey=nxt,prev,city
+ if not r.canPick or (prev and nxt) or (city and (prev or nxt)) then
+  if r.choice then cancelChoice(r) end
+  return
+ end
+ if toggleCity and not r.choice and r.profile.limit>25 then
+  r.city=not r.city
+  tell(if r.city then 'Mode ville : 25 km/h' else ('Limite modele : '..r.profile.limit..' km/h'))
+  return
+ end
+ if step~=0 then
+  local i=((r.choice or r.index)-1+step)%#fleet+1
+  cancelChoice(r)
+  if i~=r.index then r.choice=i;r.pickAt=r.time end
+ end
+ if not r.choice or r.time-r.pickAt<1.15 then return end
+ if not r.pending then
+  if not validModel(r.choice) then cancelChoice(r);tell('Modele absent du VFS - roue conservee');return end
+  r.pending=vise.mm3_64(fleet[r.choice].asset)
+  call('STREAMING::REQUEST_MODEL','u64->',r.pending)
+ end
+ if call('STREAMING::HAS_MODEL_LOADED','u64->b',r.pending) then return r.choice end
+ if r.time-r.pickAt>6 then cancelChoice(r);tell('Chargement trop long - roue conservee') end
+end
 local function stop(reason)
  if ride and reason~='shutdown' then
+  cancelChoice(ride)
+  log(string.format('trajet %s : %.1f m, pic %d km/h',ride.profile.id,ride.trip,ride.peak))
   dropClips(rider,ride)
   releaseCam(ride)
   pcall(call,'PED::_CLEAR_PED_MAX_MOVE_BLEND_RATIO','h->',rider)
@@ -1079,11 +1279,30 @@ local function stop(reason)
  rider=nil;speed=0;age=0;ready=false
  log(reason or 'off');prop:remove(reason)
 end
+local function startModel(p,i,heldModel)
+ local f=fleet[i];selected=i
+ model=heldModel or vise.mm3_64(f.asset)
+ -- BodyProp caches model_i and model across :remove(). Keep its deferred
+ -- deletion queues; never feed the old hash to a new spawn.
+ prop.models={f.asset};prop.model_i=1;prop.model=model;prop.tries=0
+ prop.place_key='body_prop_place:'..f.asset
+ if not heldModel then call('STREAMING::REQUEST_MODEL','u64->',model) end
+ rider=p;log(string.format('garage %s : %s vmax=%d',f.id,f.asset,f.limit))
+end
 local function tick()
  local now=call('MISC::GET_GAME_TIMER','->i32')
  if now==last then return end
- local dt=math.clamp((now-(last or now))/1000,0,.08);last=now
- if not rider and (#prop.asked>0 or #prop.leftover>0) then prop:update(dt,false) end
+ local frameMs=now-(last or now)
+ local dt=math.clamp(frameMs/1000,0,.08);last=now
+ if #prop.asked>0 or #prop.leftover>0 then
+  if not rider then prop:update(dt,false)
+  elseif ride then
+   -- During a ride we own the transform and no longer call BodyProp:update.
+   -- Keep its deferred deletion queue alive, never sweep the mounted object.
+   prop.clock+=dt;prop.since_sweep+=dt
+   if prop.since_sweep>=1 then prop.since_sweep=0;prop:drop_leftover();prop:sweep() end
+  end
+ end
  local held=key('NUMPAD5') or (pad('LS') and pad('DPAD_LEFT') and not pad('LB'));local toggle=held and not down;down=held
  if toggle and rider then stop('off');return end
  if not toggle and not rider then return end
@@ -1093,16 +1312,17 @@ local function tick()
  local actual=math.sqrt(vx*vx+vy*vy)
  if not rider then
   if actual>.45 then tell('Arrete-toi avant de monter');return end
-  if not call('STREAMING::IS_MODEL_VALID','u64->b',vise.mm3_64(PROP)) then tell('MR01 introuvable - verifier le catalogue');return end
-  model=vise.mm3_64(PROP)
-  call('STREAMING::REQUEST_MODEL','u64->',model)
+  if not validModel(selected) then
+   if selected==1 or not validModel(1) then tell('MR01 introuvable - verifier le catalogue');return end
+   selected=1;tell('Modele absent - retour MR01')
+  end
   bypass=not not key('NUMPAD2')
-  rider=p;tell('Chargement MR01 - reste immobile')
+  startModel(p,selected,nil);tell('Chargement '..fleet[selected].name..' - reste immobile')
  end
  age+=dt
  if not loaded then
   if not call('STREAMING::HAS_MODEL_LOADED','u64->b',model) then
-   if age>10 then tell('MR01 : modele non charge');stop('streaming timeout') end
+   if age>10 then tell('MR01 : modele non charge');stop('streaming timeout');selected=1 end
    return
   end
   loaded=true;age=0;log('modele charge')
@@ -1112,7 +1332,7 @@ local function tick()
  if refused>prev and refused<10 then prop.next_spawn=prop.clock+.23 end
  if stage~=prop.stage then log('etape '..tostring(prop.stage)) end
  if prop.stage~='vehicle' then
-  if age>15 or refused>=10 or (accepted and prop.stage=='none') then tell('MR01 indisponible');stop('fin '..prop.stage) end
+  if age>15 or refused>=10 or (accepted and prop.stage=='none') then tell('Roue indisponible');stop('fin '..prop.stage);selected=1 end
   return
  end
  if not ride then
@@ -1139,7 +1359,13 @@ local function tick()
   local kind=input.pad_type and input.pad_type() or 'none'
   local sony=kind=='dualsense' or kind=='dualshock'
   log('pad '..kind..' / '..(input.pad_backend and input.pad_backend() or '?'))
-  tell(if pad('LS') or kind~='none' then (if sony then 'Stick G conduite, D camera | L1 armes | L2/R2 viser/tirer | L3 + gauche : descendre' else 'Stick G conduite, D camera | LB armes | LT/RT viser/tirer | LS + gauche : descendre') else 'ZQSD / WASD ou pave | Tab armes | 7/9 +/- camera | souris viser/tirer | 5 descendre')
+  tell(if pad('LS') or kind~='none' then (if sony then 'L3 + droite : roue | L3 + bas : ville | L3 + gauche : descendre' else 'LS + droite : roue | LS + bas : ville | LS + gauche : descendre') else 'ZQSD / WASD | Pave : 1/3 roue, decimal ville, 5 descendre')
+ end
+ if sample(r,now)==false then stop('ecart de position roue');return end
+ r.stepMs=frameMs
+ if frameMs>150 or frameMs<0 then
+  if r.probes then r.probes.invalid=true end
+  cancelChoice(r)
  end
  local gas,brake,steer,power=driveInput(r)
  local want,wheel=weaponInput(p,r,actual)
@@ -1165,6 +1391,15 @@ local function tick()
   pcall(inspectContact,r.contact,'apres');r.contact=nil
  end
  if not gas then r.safety=false end
+ if r.checked and not r.saved then
+  if r.index~=preference() then remember(r.index) end
+  r.saved=true
+ end
+ local change=garage(r,gas,brake,steer,wheel)
+ if change then
+  local heldModel=r.pending;r.pending=nil
+  stop('garage');startModel(p,change,heldModel);return
+ end
  local ok,msg=true,nil
  ok,msg=pcall(feet,p,r)
  if ok and r.gun then ok,msg=pcall(guardRide,p,r) end
@@ -1179,26 +1414,44 @@ local function tick()
   updateCam(r,dt);return
  end
  local focused=r.gun and r.focus
- local cap=25/3.6
- local accel=if brake then -5*math.max(.45,power) elseif not gas then -1.2 elseif speed>power*cap+.03 then -2.2 elseif r.push<.24 then 4.1*power else 2.2*power
- r.h+=dt*steer*(2.2-.15*speed)*(if focused then .65 else 1)
- speed=math.clamp(speed+dt*accel,0,cap)
+ -- Never reverse steering at speed. Keep MR01's original low-speed response;
+ -- above its cap limit angular rate by lateral acceleration instead.
+ local f=r.profile;local cap=(if r.city then 25 else f.limit)/3.6
+ local prior=speed
+ local torque=f.accel*(1-.26*(speed/cap)^2)
+ if f.id=='mr01' then torque=f.accel end
+ local accel=if brake then -f.brake*math.max(.45,power) elseif not gas then -1.2-.001*speed*speed elseif speed>power*cap+.03 then -2.2 elseif r.push<.24 then 4.1*power else torque*power
+ local turn=if speed<=25/3.6 then 2.2-.15*speed else 8.04/speed
+ r.h+=dt*steer*turn*(if focused then .65 else 1)
+ local limit=if gas and speed<=power*cap then power*cap else cap
+ speed=math.clamp(speed+dt*accel,0,limit)
  local moved=false
  if r.safety then speed=0 end
+ r.driveDt=dt
  local clear,blocked=clearPath(r,p,speed>0)
  if speed>0 then
   if clear then
-   local dist=math.min(.24,speed*dt)
-   local x,y=r.x-math.sin(r.h)*dist,r.y+math.cos(r.h)*dist
-   local z=floorAt(x,y,r.z+.55)
-   if z and math.abs(z-r.z)<.18 then
-    moved=true;r.x,r.y,r.z=x,y,z;r.travel+=dist
-   else speed=0 end
-  elseif blocked then
-   speed=0;r.safety=gas
+   -- Test every <=24 cm, commit only once if the ENTIRE step is clear.
+   local dist=speed*dt
+   local n=math.max(1,math.ceil(dist/.24));local z=r.z
+   local dx,dy=-math.sin(r.h)*dist,math.cos(r.h)*dist
+   for j=1,n do
+    local ground=floorAt(r.x+dx*j/n,r.y+dy*j/n,z+.55)
+    if not ground or math.abs(ground-z)>=.18 then blocked=true;break end
+    z=ground
+   end
+   if not blocked then
+    moved=true;r.x,r.y,r.z=r.x+dx,r.y+dy,z;r.travel+=dist
+   end
+  end
+  -- A delayed or invalid sweep must not bank acceleration for a jump.
+  if not moved and prior>0 and f.id~='mr01' then speed=math.min(prior,speed) end
+  if blocked then
+   speed=0;r.safety=gas;r.kmh=0;r.metres=0;r.elapsed=0
    if gas and r.time>=(r.brakeTip or 0) then tell('Obstacle - relache et tourne');r.brakeTip=r.time+5 end
   end
  end
+ r.stepDt=dt
  if moved or r.push>.24 then r.push=math.min(.66,r.push+dt) end
  if speed==0 and (not gas or r.safety) then r.push=0;r.travel=0 end
  if not r.returning or (r.clip~='support' and r.clip~='glide') then ok,msg=pcall(transition,p,r,moved) end
@@ -1219,9 +1472,9 @@ local function tick()
  if (gas or r.gun) and r.time>=r.report then
   r.report=r.time+1
   local x,y,z=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',r.obj,true)
-  log(string.format('roulage %.1f km/h XY=%.1f armes=%s porteur=%s move=%s erreur roue %.2f',speed*3.6,actual*3.6,tostring(r.gun),tostring(r.carried),tostring(moved),math.sqrt((x-r.x)^2+(y-r.y)^2+(z-r.z)^2)))
+  log(string.format('roulage %.1f km/h XY=%.1f armes=%s porteur=%s move=%s erreur roue %.2f modele=%s HUD=%d/%d',speed*3.6,actual*3.6,tostring(r.gun),tostring(r.carried),tostring(moved),math.sqrt((x-r.x)^2+(y-r.y)^2+(z-r.z)^2),f.id,r.kmh,f.limit))
  end
 end
 vise.on_tick(function() local ok,e=pcall(tick);if not ok then pcall(stop,tostring(e)) end end)
 vise.on_unload(stop)
-log('0.9.4 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
+log('0.9.5 | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
