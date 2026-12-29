@@ -1,4 +1,4 @@
--- ViceGlide 1.0.0-rc.1 — Electric Unicycle Mod | VISE 1.2.0 | story mode only
+-- ViceGlide 1.0.0-rc.2 — Electric Unicycle Mod | VISE 1.2.1 | story mode only
 -- ZQSD/WASD / LX,LY : conduite | Tab/L1/pave *, RMB/L2, LMB/R2, R/Cercle | Numpad 5 : monter / descendre | 8 : accelerer | 2 : freiner | 4 / 6 : tourner | 0 : vue | 1/3 : garage | decimal : limite ville
 local Body = require("body_prop")
 local function log(m) vise.log('ViceGlide: '..m) end
@@ -222,7 +222,7 @@ local function lookAxis(id)
  local read,value=pcall(call,'PAD::GET_CONTROL_NORMAL','i32,u32->f32',0,id)
  return if read and type(value)=='number' and math.abs(value)>.0001 then math.clamp(value,-1,1) else 0
 end
-local function lookPair()
+local function lookPair(aimed)
  local x=(if key('NUMPAD9') then 1 else 0)-(if key('NUMPAD7') then 1 else 0)
  local y=(if key('ADD') then 1 else 0)-(if key('SUBTRACT') then 1 else 0)
  if x~=0 or y~=0 then return x,y,'pave' end
@@ -231,22 +231,33 @@ local function lookPair()
  if rx==rx and ry==ry and rx*rx+ry*ry>.0036 then
   return math.clamp(rx,-1,1),math.clamp(ry,-1,1),'stick'
  end
- return lookAxis(lookX),-lookAxis(lookY),'jeu'
+ x,y=lookAxis(lookX),-lookAxis(lookY)
+ -- Some runners route bound look actions to group 2 only. Never sum
+ -- providers, and never query this extra pair outside owned, mounted aim.
+ if aimed and x==0 and y==0 then
+  local okX,a=pcall(call,'PAD::GET_CONTROL_NORMAL','i32,u32->f32',2,lookX)
+  local okY,b=pcall(call,'PAD::GET_CONTROL_NORMAL','i32,u32->f32',2,lookY)
+  if okX and okY and type(a)=='number' and type(b)=='number' and math.abs(a)<=1 and math.abs(b)<=1
+   and a*a+b*b>.000004 then return a,-b,'look2' end
+ end
+ return x,y,'jeu'
 end
 -- Fallback for runners applying mouse motion to gameplay rotation instead
 -- of PAD axes. Never feed the rendered script camera back into itself.
 -- The pinned trainer uses radians and rotation order 2 on this build.
 local function gameLook(r,aimed)
- local prev=r.gameLook;r.gameLook=nil
+ local prev=r.gameLook;r.gameLook=nil;r.lookReject='invalide'
  local ok,p,_,y=pcall(call,'CAMERA::GET_GAMEPLAY_CAM_ROT','i32->v3',2)
  if not ok or type(p)~='number' or type(y)~='number' or not (math.abs(p)<=1.58 and math.abs(y)<=6.29) then return 0,0 end
+ r.lookReject='miroir'
  if r.yaw and r.tilt and math.abs(deltaAngle(y-r.yaw))<.0005 and math.abs(p-r.tilt)<.0005 then return 0,0 end
- r.gameLook={y,p,r.h,aimed,r.time}
+ r.gameLook={y,p,r.h,aimed,r.time};r.lookReject='reprise'
  if not prev or prev[4]~=aimed or r.time-prev[5]>.09 then return 0,0 end
  local dx,dy=deltaAngle(y-prev[1]),p-prev[2]
  -- Ignore camera switches and heading changes driven by steering rather
  -- than look. Never convert time spent in a menu to a camera movement.
- if math.abs(dx)>.40 or math.abs(dy)>.31 then return 0,0 end
+ if math.abs(dx)>.40 or math.abs(dy)>.31 then r.lookReject='saut';return 0,0 end
+ r.lookReject=if math.abs(deltaAngle(r.h-prev[3]))>.0001 then 'virage' else 'stable'
  if math.abs(dx)<.0001 or math.abs(deltaAngle(r.h-prev[3]))>.0001 then dx=0 end
  if math.abs(dy)<.0001 then dy=0 end
  return -dx,dy
@@ -260,13 +271,30 @@ local function trackLook(r,dt)
  if not r.sightYaw then
   r.sightYaw=0;r.lookPitch=PITCH;r.viewYaw=0;r.viewPitch=PITCH
  end
- local side,up,source=0,0,'-'
+ local side,up,source=0,0,'-';r.lookReject='inactive'
  if not locked and r.render and r.camGood~=false and r.cam and call('CAMERA::IS_CAM_RENDERING','i32->b',r.cam) then
-  side,up,source=lookPair()
+  side,up,source=lookPair(aimed)
   if side==0 and up==0 then
    side,up=gameLook(r,aimed);source='rotation-jeu'
   else r.gameLook=nil end
  else r.gameLook=nil end
+ -- Current frame, not the last input ever seen on this ride.
+ r.lookSourceNow=if side~=0 or up~=0 then source else '-'
+ if aimed then
+  if not r.wasAiming or not r.lookWindow then
+   r.lookWindow=r.time+.65;r.lookFrames=0;r.lookMoves=0;r.lookPeak=0;r.lookLast='-'
+  end
+  r.lookFrames+=1
+  if r.lookSourceNow~='-' then
+   r.lookMoves+=1;r.lookLast=source;r.lookPeak=math.max(r.lookPeak,math.abs(side),math.abs(up))
+  end
+  if r.time>=r.lookWindow then
+   log(string.format('visee entree=%s actif=%d/%d pic=%.5f dernier=%s commande=%.1f/%.1f bras=%.1f/%.1f cible=%s',
+    r.lookLast,r.lookMoves,r.lookFrames,r.lookPeak,if r.lookSourceNow=='-' then r.lookReject else source,
+    math.deg(r.viewYaw),math.deg(r.viewPitch),math.deg(r.armYaw or 0),math.deg(r.armPitch or 0),tostring(r.aimPoint~=nil)))
+   r.lookWindow=r.time+1;r.lookFrames=0;r.lookMoves=0;r.lookPeak=0;r.lookLast='-'
+  end
+ else r.lookWindow=nil end
  if side~=0 or up~=0 then
   if r.lookSource~=source and r.time>=(r.lookLog or 0) then
    log('camera mouvement : '..source);r.lookLog=r.time+1
@@ -317,7 +345,7 @@ local function releaseCam(r)
   pcall(call,'CAMERA::SET_CAM_ACTIVE','i32,b->',id,false)
   pcall(call,'CAMERA::DESTROY_CAM','i32,b->',id,false)
  end
- r.gameLook=nil;r.cam=nil;r.render=nil;r.prevCam=nil;r.camGood=nil;r.fov=nil;r.missed=0;r.audit=0
+ r.gameLook=nil;r.lookWindow=nil;r.cam=nil;r.render=nil;r.prevCam=nil;r.camGood=nil;r.fov=nil;r.missed=0;r.audit=0
 end
 local function engage(r)
  call('CAMERA::SET_CAM_ACTIVE','i32,b->',r.cam,true)
@@ -466,13 +494,13 @@ local function frameRide(r,dt)
  if not r.fov or math.abs(fov-r.fov)>.05 then call('CAMERA::SET_CAM_FOV','i32,f32->',r.cam,fov);r.fov=fov end
  if not r.render then engage(r) end
  -- The transform read at the start of the next tick belongs to this cap.
- r.prevCam={cx,cy,cz,r.h,r.viewYaw,r.viewPitch,r.wasAiming,r.lookSource,dist,fov}
+ r.prevCam={cx,cy,cz,r.h,r.viewYaw,r.viewPitch,r.wasAiming,r.lookSourceNow,dist,fov}
 end
 local function updateCam(r,dt)
  local ok,e=pcall(frameRide,r,dt)
  if not ok then releaseCam(r);r.camFail=true;log('camera '..tostring(e)) end
 end
--- Only eligible contacts can receive an impulse and bounded velocity change.
+-- Only a confirmed loose pedestrian can receive a velocity correction.
 local nullHandle=string.rep(string.char(0),16)
 local function contactType(r,p,q)
  if q==nullHandle then return 'decor' end
@@ -484,26 +512,28 @@ local function contactType(r,p,q)
 end
 local function inspectContact(c,stage)
  local q=c.q
+ local label=string.format(' #%d modele=%s t=%.2f',c.serial,tostring(c.model or '?'),c.sampleTime-c.born)
  if not call('ENTITY::DOES_ENTITY_EXIST','h->b',q) then
-  log('contact '..c.kind..' '..stage..' handle absent');return
+  c.lateCheck=nil;log('contact '..c.kind..' '..stage..' handle absent'..label);return
  end
  local vis=call('ENTITY::IS_ENTITY_VISIBLE','h->b',q)
  local screen=call('ENTITY::IS_ENTITY_ON_SCREEN','h->b',q)
  local alpha=call('ENTITY::GET_ENTITY_ALPHA','h->i32',q)
- if c.model and call('ENTITY::GET_ENTITY_MODEL','h->u64',q)~=c.model then log('contact '..c.kind..' '..stage..' modele change');return end
- if c.flow and stage=='apres' then
+ if c.model and call('ENTITY::GET_ENTITY_MODEL','h->u64',q)~=c.model then c.lateCheck=nil;log('contact '..c.kind..' '..stage..' modele change'..label);return end
+ if c.flow and stage~='avant' then
   local vx,vy=call('ENTITY::GET_ENTITY_VELOCITY','h,i32->v3',q,-1)
   local x,y=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',q,true)
   if c.ped then log('chute bilan demande='..tostring(c.fall)..' active='..tostring(c.loose or call('PED::IS_PED_RAGDOLL','h->b',q))) end
-  log(string.format('impact %s %.2f -> %.2f m/s, deplacement %.2f m, corrections=%d impulsions=%d',c.kind,c.flow,c.fx*vx+c.fy*vy,(x-c.x)*c.fx+(y-c.y)*c.fy,c.writes,c.pulses or 0))
+  log(string.format('impact %s %.2f -> %.2f m/s, deplacement %.2f m, corrections=%d impulsions=%d',c.kind,c.flow,c.fx*vx+c.fy*vy,(x-c.x)*c.fx+(y-c.y)*c.fy,c.writes,c.pulses or 0)..label)
  end
- log(string.format('contact %s %s visible=%s ecran=%s alpha=%d',c.kind,stage,tostring(vis),tostring(screen),alpha))
+ log(string.format('contact %s %s visible=%s ecran=%s alpha=%d',c.kind,stage,tostring(vis),tostring(screen),alpha)..label)
 end
 local function observe(r,c)
  -- An adjacent pedestrian or the next car must not overwrite an ongoing
  -- measurement. Keep a short independent queue, not ownership of game entities.
  if not r.history then r.history={} end
  if #r.history>=8 then table.remove(r.history,1) end
+ r.contactSeq=(r.contactSeq or 0)+1;c.serial=r.contactSeq;c.born=r.time;c.sampleTime=r.time
  table.insert(r.history,c);r.contact=c
  pcall(inspectContact,c,'avant')
 end
@@ -512,7 +542,12 @@ local function obstacle(r,p,q,why)
  if r.time<(r.noteAfter or 0) and r.lastBlock==q then return end
  local ok,kind=pcall(contactType,r,p,q);if not ok then kind='inconnu' end
  r.lastBlock=q;r.noteAfter=r.time+1.5
- log(string.format('frein %s %.1f km/h motif=%s',kind,speed*3.6,tostring(why or 'obstacle')))
+ local info=''
+ if kind=='objet' then
+  local known,id=pcall(call,'ENTITY::GET_ENTITY_MODEL','h->u64',q)
+  info=' modele='..(if known then tostring(id) else '?')
+ end
+ log(string.format('frein %s %.1f km/h motif=%s',kind,speed*3.6,tostring(why or 'obstacle'))..info)
  if kind=='pieton' or kind=='vehicule' then
   local c={q=q,kind=kind,check=r.time+.45}
   if r.contact and r.contact.q==q and r.contact.flow then return end
@@ -531,16 +566,37 @@ end
 -- Only a positive object hit can become a candidate. The long-range test
 -- remains read-only. Never resolve a door ID on an arbitrary entity: even
 -- the resolver can register a door and is not safe on non-door objects.
+-- Only loose traffic markers from the VISE 1.2.1 prop catalog. A known
+-- model is not permission: require an independent dynamic physical body.
+local markers={
+ ['0x3505fbfe0f42198f']=true, -- vise-validate: model-hash prop_am_roadcone_01a
+ ['0x237a65b4760fe9fa']=true, -- vise-validate: model-hash prop_am_roadcone_01b
+ ['0x036b1e8365af9b3c']=true, -- vise-validate: model-hash prop_am_roadcone_01c
+ ['0x084267254367d7ae']=true, -- vise-validate: model-hash prop_am_roadcone_02a
+ ['0x123d45ddef8c729e']=true, -- vise-validate: model-hash prop_am_roadcone_02b
+ ['0x31ac414de423df90']=true, -- vise-validate: model-hash prop_am_roadcone_02c
+ ['0xb4ad1980b0424d18']=true, -- vise-validate: model-hash prop_am_roadcone_03a
+ ['0x2b5360a05a6d12fb']=true, -- vise-validate: model-hash prop_am_trafficdrum_01a
+ ['0xc1f14d46b275cc5c']=true, -- vise-validate: model-hash prop_am_trafficdrum_01b
+ ['0x8be8f8ef3bd3b5b5']=true, -- vise-validate: model-hash prop_am_trafficdrum_01c
+ ['0x4c5235dcecae7c65']=true, -- vise-validate: model-hash prop_am_trafficdrum_01d
+ ['0x06fb8f7881a05793']=true, -- vise-validate: model-hash prop_am_training_cone_01a
+}
 local function furniture(r,p,q)
- if not call('ENTITY::IS_ENTITY_AN_OBJECT','h->b',q) or q==r.obj or q==p or q==r.gear or q==r.extraProbe
-   or call('ENTITY::IS_ENTITY_A_MISSION_ENTITY','h->b',q) or call('ENTITY::IS_ENTITY_ATTACHED','h->b',q)
-   or not call('ENTITY::IS_ENTITY_VISIBLE','h->b',q) or call('ENTITY::GET_ENTITY_ALPHA','h->i32',q)==0
-   or not call('ENTITY::DOES_ENTITY_HAVE_PHYSICS','h->b',q) then return nil end
+ if call('ENTITY::IS_ENTITY_AN_OBJECT','h->b',q)~=true or q==r.obj or q==p or q==r.gear or q==r.extraProbe then return nil,'non libre' end
+ if call('ENTITY::IS_ENTITY_A_MISSION_ENTITY','h->b',q)~=false then return nil,'mission' end
+ if call('ENTITY::IS_ENTITY_ATTACHED','h->b',q)~=false then return nil,'attache' end
+ if not call('ENTITY::IS_ENTITY_VISIBLE','h->b',q) or call('ENTITY::GET_ENTITY_ALPHA','h->i32',q)==0 then return nil,'invisible' end
+ if call('ENTITY::DOES_ENTITY_HAVE_PHYSICS','h->b',q)~=true then return nil,'sans physique' end
  local door=call('OBJECT::_IS_PROP_A_DOOR','h->b',q)
  if door==true then return 'porte' end
- if door==false and call('OBJECT::_IS_DYNAMIC_OBJECT','h->b',q)==true
-   and call('ENTITY::IS_ENTITY_STATIC','h->b',q)==false and call('ENTITY::_IS_ENTITY_FROZEN','h->b',q)==false then return 'mobile' end
- return nil
+ if door~=false or call('OBJECT::_IS_DYNAMIC_OBJECT','h->b',q)~=true then return nil,'non dynamique' end
+ if call('ENTITY::_IS_ENTITY_FROZEN','h->b',q)~=false then return nil,'gele' end
+ local static=call('ENTITY::IS_ENTITY_STATIC','h->b',q)
+ local model=call('ENTITY::GET_ENTITY_MODEL','h->u64',q)
+ local marker=type(model)=='string' and markers[string.lower(model)]==true
+ if static~=false and not (static==true and marker) then return nil,'statique' end
+ return 'mobile',nil,marker,model
 end
 local function propHit(r,p,b,q,probe)
  if r.flight or b.air or b.exclude==q or q==probe.held or b.flank or b.mobile or (b.prop and b.prop.q~=q) then return false end
@@ -573,8 +629,8 @@ end
 local function leanOn(r,p,hit)
  local q=hit.q
  if r.flight or r.safety or r.bumper or r.nearby or r.lostStop or not r.checked or r.stepMs>150 or contactType(r,p,q)~='objet' then return false,'mixte' end
- local kind=furniture(r,p,q)
- if not kind then return false,'fixe ou protege' end
+ local kind,why,marker,model=furniture(r,p,q)
+ if not kind then return false,why end
  local fx,fy=-math.sin(r.h),math.cos(r.h)
  local dx,dy=hit.x-r.x,hit.y-r.y
  local gap=dx*fx+dy*fy
@@ -583,24 +639,30 @@ local function leanOn(r,p,hit)
  r.freeStep=math.min(r.freeStep or math.huge,room)
  local approach=speed
  speed=math.min(speed,math.sqrt(2.25+18*room))
- if gap>.69 then return true end
+ if gap>.69 then
+  if r.touchProp then r.touchProp.retry=nil end
+  return true
+ end
  -- Even after a successful native request a colliding surface is solid.
  -- Wait behind it until two fresh full sweeps agree. No force on release.
  r.freeStep=0
  if not r.pressProp then return false,'roue libre' end
  local c=r.touchProp
  if c and c.q==q then
-  if kind~=c.kind or call('ENTITY::GET_ENTITY_MODEL','h->u64',q)~=c.model then return false,'objet remplace' end
+  if kind~=c.kind or (model or call('ENTITY::GET_ENTITY_MODEL','h->u64',q))~=c.model then return false,'objet remplace' end
   c.clear=0
   if r.time-c.at>.98 then return false,'sans degagement' end
-  return true
- end
- if c or r.time<(r.propCooldown or 0) then return false,'contacts rapproches' end
+  -- A second request is only for the same, still-blocking marker. Recheck
+  -- equipment, position and velocity below; no retries on a stale contact.
+  if not marker or not c.retry or r.time-c.at>.46 or fx*c.fx+fy*c.fy<.98 then c.retry=nil;return true end
+  if r.time<c.retry then return true end
+  c.retry=nil
+ elseif c or r.time<(r.propCooldown or 0) then return false,'contacts rapproches' end
  local ok,held=pcall(call,'WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX','h,i32->h',p,0)
  if not ok or type(held)~='string' or #held~=16 or held==q or call('ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY','h,h->b',q,p) then return false,'equipement' end
  local x,y,z=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',q,true)
  if not ((x-hit.x)^2+(y-hit.y)^2<4.84 and math.abs(z-r.z)<2.8) then return false,'position' end
- local contact={q=q,kind=kind,at=r.time,clear=0,x=x,y=y,fx=fx,fy=fy,model=call('ENTITY::GET_ENTITY_MODEL','h->u64',q)}
+ local contact=c or {q=q,kind=kind,at=r.time,clear=0,x=x,y=y,fx=fx,fy=fy,model=model or call('ENTITY::GET_ENTITY_MODEL','h->u64',q)}
  if kind=='porte' then
   if call('OBJECT::_IS_PROP_A_DOOR','h->b',q)~=true then return false,'porte inconnue' end
   local id=call('OBJECT::_GET_DOOR_FROM_ENTITY','h->u64',q)
@@ -616,12 +678,14 @@ local function leanOn(r,p,hit)
  else
   local vx,vy,vz=call('ENTITY::GET_ENTITY_VELOCITY','h,i32->v3',q,-1)
   if not (vx*vx+vy*vy<16 and math.abs(vz)<2) then return false,'objet rapide' end
-  local impulse=math.clamp(.85+.43*approach,1,3.2)-math.max(0,vx*fx+vy*fy)
+  if c and ((x-c.x)^2+(y-c.y)^2>.08^2 or vx*vx+vy*vy>.25^2 or math.abs(vz)>.25) then return true end
+  local impulse=(if c then 1.35 elseif marker then math.clamp(1.7+.35*approach,1.8,3.2) else math.clamp(.85+.43*approach,1,3.2))-math.max(0,vx*fx+vy*fy)
   if impulse>.08 then
+   if marker and not c then contact.retry=r.time+.20 end
    call('ENTITY::APPLY_FORCE_TO_ENTITY','h,i32,v3,v3,i32,b,b,b,b,b->',q,1,
     fx*impulse,fy*impulse,0,0,0,0,0,false,true,true,false,true)
   end
-  log(string.format('contact mobile : d=%.2f impulsion=%.2f',gap,math.max(0,impulse)))
+  log(string.format('contact mobile : d=%.2f impulsion=%.2f balise=%s renfort=%s modele=%s',gap,math.max(0,impulse),tostring(marker),tostring(c~=nil),tostring(contact.model)))
  end
  r.touchProp=contact;r.propCooldown=r.time+.42
  return true
@@ -720,7 +784,7 @@ end
 -- Never accumulate velocity. The controller may erase the first few frames;
 -- only replace a missing component for a short time and retain cross traffic.
 local function launch(c,vx,vy,vz)
- if c.ped and not call('PED::IS_PED_RAGDOLL','h->b',c.q) then c.untilTime=0;return end
+ if not c.ped or not c.loose or not call('PED::IS_PED_RAGDOLL','h->b',c.q) then c.untilTime=0;return end
  local along=vx*c.fx+vy*c.fy
  if not (math.abs(vx)<110 and math.abs(vy)<110 and math.abs(vz)<60) then return end
  local missing=c.goal-along
@@ -742,8 +806,8 @@ local function lostCar(r,c,why)
  local gap=dy*math.cos(r.h)-dx*math.sin(r.h)
  if not c.lost then
   c.lost=r.time
-  log(string.format('trafic retenue %s phase=%s d=%.2f v=%.1f flux=%.2f ecritures=%d',why,
-   if c.again then 'contact' else 'approche',gap,speed*3.6,c.flow or 0,c.writes or 0))
+  log(string.format('trafic retenue %s phase=%s d=%.2f v=%.1f flux=%.2f ecritures=%d #%d modele=%s',why,
+   if c.again then 'contact' else 'approche',gap,speed*3.6,c.flow or 0,c.writes or 0,c.serial or 0,tostring(c.model or '?')))
  end
  -- A missing distant return is not a collision at our nose. Short fresh
  -- sweeps may use only the room before the last observed surface, never
@@ -800,12 +864,11 @@ local function followContact(r,p,canRetry)
    log('chute active relax')
   end
  end
- if canRetry and not c.parked and (not c.ped or c.loose) and gap>-.24 and r.time<=c.untilTime and c.writes<(if c.ped then 6 else 2)
+ if canRetry and c.ped and c.loose and gap>-.24 and r.time<=c.untilTime and c.writes<6
   and advance> -1 and advance<1.6 and gap<1.45 and r.time>=c.next then
   c.next=r.time+.025
   if not canBump(r,p,{q=c.q,kind=c.kind,x=c.hx+dx,y=c.hy+dy}) then c.untilTime=0;c.watch=0;return end
   local vx,vy,vz=call('ENTITY::GET_ENTITY_VELOCITY','h,i32->v3',c.q,-1)
-  if not c.ped and vx*vx+vy*vy<.65^2 then c.untilTime=0;return end
   launch(c,vx,vy,vz)
  end
 end
@@ -875,7 +938,7 @@ local function yieldTo(r,hit,along,side)
  r.nearby=hit.tracked or {q=q,kind=hit.kind,t=r.time,h=r.h,x=x,y=y,z=z,hx=hit.x,hy=hit.y,guard=true,model=call('ENTITY::GET_ENTITY_MODEL','h->u64',q)}
  return true
 end
--- Parked/creeping traffic: do not activate physics or assign a velocity.
+-- All vehicles: do not activate physics or assign a velocity.
 -- Space comes from the actual panel, never from a successful force call.
 local function freeCar(q)
  return call('ENTITY::DOES_ENTITY_HAVE_PHYSICS','h->b',q)==true and call('ENTITY::_IS_ENTITY_FROZEN','h->b',q)==false
@@ -949,36 +1012,34 @@ bump=function(r,p,hit)
  if c0 and c0.q==q and c0.ped~=ped then return false,'type change' end
  -- If our own nudge gets a stopped car rolling, NEVER escalate to a
  -- traffic launch while that same bumper is still in our contact envelope.
- if c0 and c0.q==q and not ped and (c0.parked or parked) then
-  local fresh=parked and pressure(r,c0,hit,along,side,flow,fx,fy)
+ if c0 and c0.q==q and not ped then
+  -- A moving car that subsequently stops is not a new parked contact.
+  -- No second burst on an unbroken traffic contact, even after the timer.
+  local fresh=parked and c0.parked and pressure(r,c0,hit,along,side,flow,fx,fy)
   if not fresh then
    speed=math.min(speed,math.max(0,flow)+math.max(.55,speed*math.exp(-3*r.driveDt)))
    return true
   end
  end
  if closing<=0 or (ped and (closing<=.15 or speed<.48)) then return true end
- if c0 and c0.q==q and (ped or r.time<c0.again) then
+ if c0 and c0.q==q and ped then
   speed=math.min(speed,math.max(0,flow)+math.max(.55,speed*math.exp(-3*r.driveDt)))
   return true
  end
  if not ped and not freeCar(q) then return false,'vehicule sans physique ou gele' end
- local push=if ped then math.clamp(1+.55*closing,1.3,10.5) elseif parked then math.clamp(1.85+.17*closing,1.85,3.1) else math.clamp(1+.32*closing,1.1,4.2)
+ local push=if ped then math.clamp(1+.55*closing,1.3,10.5) elseif parked then math.clamp(1.85+.17*closing,1.85,3.1) else math.clamp(.85+.16*closing,1.1,2.4)
  local lateral=math.clamp(side*2.7,-.85,.85)
  if math.abs(lateral)<.12 then lateral=0 end
- local across=push*lateral*(if ped then .8 elseif parked then .30 else .38)
+ local across=push*lateral*(if ped then .8 elseif parked then .30 else .20)
  local up=if ped then math.min(2.35,.17*push+.22) else 0
  local x,y,z=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',q,true)
- local goal=if ped then math.clamp(2+speed*.71+closing*.14,3,18) else math.clamp(2+speed*.58+closing*.21,3,18)
- goal=math.min(goal,math.max(0,flow)+(if ped then 24 else 12))
- -- Limit the change against the car's original motion. Do not turn
- -- fast oncoming traffic around to match a ground-relative target.
- if parked then goal=push elseif not ped then goal=math.min(goal,flow+12) end
+ local goal=if ped then math.min(math.clamp(2+speed*.71+closing*.14,3,18),math.max(0,flow)+24) else push
  local c={q=q,kind=hit.kind,check=r.time+(if ped then .86 else .82),flow=flow,fx=fx,fy=fy,x=x,y=y,z=z,ped=ped,
   hx=hit.x,hy=hit.y,goal=goal,across=across,parked=parked,margin=margin,up=if ped then math.clamp(1.45+.19*closing,2,4.9) else 0,
-  writes=0,watch=r.time+.70,loose=ped and call('PED::IS_PED_RAGDOLL','h->b',q),model=call('ENTITY::GET_ENTITY_MODEL','h->u64',q),again=r.time+.88,next=r.time+.025,untilTime=r.time+(if ped then .22 else .17)}
+  writes=0,watch=r.time+.70,loose=ped and call('PED::IS_PED_RAGDOLL','h->b',q),model=call('ENTITY::GET_ENTITY_MODEL','h->u64',q),again=r.time+.88,next=r.time+.025,untilTime=if ped then r.time+.22 else 0}
  if not ped then
   c.rx=r.x;c.ry=r.y;c.pulses=0;c.pressAt=r.time+.145;c.pressEnd=r.time+.76
-  if not parked then c.pressAt=r.time+.22 end
+  c.lateCheck=r.time+2.10
  end
  observe(r,c)
  if ped then
@@ -987,10 +1048,10 @@ bump=function(r,p,hit)
    if not c.loose then c.loose=call('PED::IS_PED_RAGDOLL','h->b',q) end
   end
   log(string.format('chute pieton relax=%s ecart=%.2f',c.fall or 'lent',side))
- elseif not parked then call('PHYSICS::ACTIVATE_PHYSICS','h->',q) end
- if parked then
-  c.untilTime=0;nudge(c,push,across)
- elseif not ped or c.loose then
+ end
+ if not ped then
+  nudge(c,push,across)
+ elseif c.loose then
   call('ENTITY::APPLY_FORCE_TO_ENTITY','h,i32,v3,v3,i32,b,b,b,b,b->',q,1,
     fx*push+fy*across,fy*push-fx*across,up,0,0,0,0,false,true,true,false,true)
   c.pulses=1
@@ -999,7 +1060,7 @@ bump=function(r,p,hit)
  r.bumper=c
  local before=speed
  speed=math.min(speed,math.max(0,flow)+speed*(if ped then .80 else .51))
- log(string.format('%s %s d=%.2f %s=%.2f %.1f -> %.1f km/h',if parked then 'appui stationne' elseif ped and not c.loose then 'attente' else 'projection',hit.kind,along,if parked then 'force' else 'cible_m/s',goal,before*3.6,speed*3.6))
+ log(string.format('%s %s d=%.2f %s=%.2f %.1f -> %.1f km/h',if parked then 'appui stationne' elseif not ped then 'contact roulant' elseif not c.loose then 'attente' else 'projection',hit.kind,along,if not ped then 'force' else 'cible_m/s',goal,before*3.6,speed*3.6))
  return true
 end
 end -- bump helpers
@@ -1300,7 +1361,10 @@ clearPath=function(r,p,want)
     end
    end
   end
-  if batch.prop and r.touchProp then r.touchProp.clear=0 end
+  if r.touchProp then
+   if waiting or not batch.prop or batch.prop.q~=r.touchProp.q or r.touchProp.clear>0 then r.touchProp.retry=nil end
+   if batch.prop then r.touchProp.clear=0 end
+  end
   if waiting and r.time-batch.time<.25 then return false,batch.hit or batch.invalid end
   if waiting or r.time-batch.time>=.16 then batch.invalid=true end
   r.bankRetry=batch.bankRetry or false
@@ -1374,6 +1438,7 @@ clearPath=function(r,p,want)
    blocked=true
   end
   r.probes=nextBatch
+  if r.touchProp and (not clear or blocked) then r.touchProp.retry=nil end
   if clear and not blocked and batch.prop then
    local ok,pass,why=pcall(leanOn,r,p,batch.prop)
    if not ok or not pass then
@@ -2558,7 +2623,10 @@ local function tick()
   for j=#r.history,1,-1 do
    local c=r.history[j]
    if r.time>=c.check then
-    pcall(inspectContact,c,'apres');table.remove(r.history,j)
+    c.sampleTime=r.time
+    pcall(inspectContact,c,if c.late then 'suivi' else 'apres')
+    if c.lateCheck and r.time<c.lateCheck then c.late=true;c.check=c.lateCheck;c.lateCheck=nil
+    else table.remove(r.history,j) end
     if c==r.contact then r.contact=nil end
    end
   end
@@ -2665,4 +2733,4 @@ local function tick()
 end
 vise.on_tick(function() local ok,e=pcall(tick);if not ok then pcall(stop,tostring(e)) end end)
 vise.on_unload(stop)
-log('1.0.0-rc.1 | One Wheel. No Rules. | TEST | 12 departs | poussee | portes | objets | prise | idle | equilibre | Tab/LB/* armes | relax | approche | reception | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
+log('1.0.0-rc.2 | One Wheel. No Rules. | TEST | visee | contact doux | balises | 12 departs | poussee | portes | objets | prise | idle | equilibre | Tab/LB/* armes | relax | approche | reception | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
