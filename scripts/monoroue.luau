@@ -1,4 +1,4 @@
--- MR01 0.9.1 | VISE 1.2.0 | story mode only
+-- MR01 0.9.2 | VISE 1.2.0 | story mode only
 -- ZQSD/WASD / LX,LY : conduite | Tab/L1, RMB/L2, LMB/R2, R/Cercle | Numpad 5 : monter / descendre | 8 : accelerer | 2 : freiner | 4 / 6 : tourner | 0 : vue
 local Body = require("body_prop")
 local function log(m) vise.log('MR01: '..m) end
@@ -133,46 +133,71 @@ local FAR,PITCH=3.65,-math.atan(.11)
 local function deltaAngle(x) return math.atan2(math.sin(x),math.cos(x)) end
 local ARC,TILT=math.pi/4,math.rad(32)
 local lookX,lookY=vise.joaat('INPUT_LOOK_LR'),vise.joaat('INPUT_LOOK_UD')
-local function lookAxis(id,axis)
+-- 092: keep look independent of aim and steering. VISE has already removed
+-- the pad dead zone. Sample both axes as a pair, without mixing two devices.
+local VERTICAL=math.rad(15)
+local function lookAxis(id)
  local ok,v=pcall(call,'PAD::GET_CONTROL_UNBOUND_NORMAL','i32,u32->f32',2,id)
  if ok and type(v)=='number' and math.abs(v)>.001 then return math.clamp(v,-1,1) end
- local raw=stick(axis)
- if raw~=0 then return if axis=='RX' then raw else -raw end
  local read,value=pcall(call,'PAD::GET_CONTROL_NORMAL','i32,u32->f32',0,id)
  return if read and type(value)=='number' and math.abs(value)>.001 then math.clamp(value,-1,1) else 0
 end
--- 091: keep the actual scripted camera, including during aim, reload, native
--- aim toggles and button release. Never feed last frame's rendered yaw back.
-local function resetLook(r)
- r.sightYaw=nil;r.sightPitch=nil;r.viewYaw=nil;r.viewPitch=nil
+local function lookPair()
+ local rx,ry=0,0
+ if input.pad_axis then rx=input.pad_axis('RX') or 0;ry=input.pad_axis('RY') or 0 end
+ if rx==rx and ry==ry and rx*rx+ry*ry>.0036 then
+  return math.clamp(rx,-1,1),math.clamp(ry,-1,1),'stick'
+ end
+ return lookAxis(lookX),-lookAxis(lookY),'souris'
 end
 local function trackLook(r,dt)
- local aimed=r.gun and r.rawAim and not r.lastWheel and r.time>=(r.wheelGrace or 0)
- if aimed and vise.gameui and vise.gameui.phone and vise.gameui.phone.is_open and vise.gameui.phone.is_open() then aimed=false end
+ local locked=r.lastWheel or r.time<(r.wheelGrace or 0) or
+  (vise.gameui and vise.gameui.phone and vise.gameui.phone.is_open and vise.gameui.phone.is_open())
+ local aimed=r.gun and r.rawAim and not locked
  local k=1-math.exp(-16*dt)
  r.shoulder=(r.shoulder or 0)+((if aimed then 1 else 0)-(r.shoulder or 0))*(1-math.exp(-11*dt))
- if not aimed then
-  resetLook(r)
-  local lag=math.clamp(deltaAngle(r.yaw-r.h),-ARC,ARC)
-  r.yaw=r.h+lag*math.exp(-9*dt)
-  r.tilt=(r.tilt or PITCH)+(PITCH-(r.tilt or PITCH))*k
-  return
- end
- local side,up=lookAxis(lookX,'RX'),lookAxis(lookY,'RY')
  if not r.sightYaw then
-  r.viewYaw=math.clamp(deltaAngle(r.yaw-r.h),-ARC,ARC)
-  r.viewPitch=r.tilt or PITCH
-  r.sightYaw=math.clamp(r.viewYaw/.73,-ARC,ARC)
-  r.sightPitch=if r.shoulder<.55 then 0 else math.clamp(r.viewPitch/.79,-TILT,TILT)
+  r.sightYaw=0;r.lookPitch=PITCH;r.viewYaw=0;r.viewPitch=PITCH
  end
- r.sightYaw=math.clamp(r.sightYaw-side*2.85*dt,-ARC,ARC)
- r.sightPitch=math.clamp(r.sightPitch-up*2.07*dt,-TILT,TILT)
- r.viewYaw=math.clamp(r.viewYaw+(r.sightYaw*.73-r.viewYaw)*k,-ARC,ARC)
- r.viewPitch=math.clamp(r.viewPitch+(r.sightPitch*.79-r.viewPitch)*k,-TILT,TILT)
+ local side,up,source=0,0,'-'
+ if not locked and r.render and r.camGood~=false then
+  side,up,source=lookPair()
+  -- Only suppress the underlying gameplay orbit after sampling. The phone
+  -- and weapon wheel keep both axes, including the wheel closing grace time.
+  call('PAD::DISABLE_CONTROL_ACTION','i32,u32,b->',0,lookX,true)
+  call('PAD::DISABLE_CONTROL_ACTION','i32,u32,b->',0,lookY,true)
+ end
+ if side~=0 or up~=0 then r.lookSource=source end
+ -- Keep the initial slightly downward framing until the first manual tilt
+ -- or aim. Never recenter a user-selected angle on trigger release.
+ if aimed and not r.pitchChosen then r.pitchChosen=true;r.lookPitch=0 end
+ if up~=0 then r.pitchChosen=true end
+ local turn=if aimed then 2.85 else 3.12
+ r.sightYaw=math.clamp(r.sightYaw-side*turn*dt,-ARC,ARC)
+ if aimed then
+  -- The wrist and reticle retain their wider travel. Anchor the first
+  -- aiming frame at the existing free-look pitch, not at the horizon.
+  if not r.wasAiming then r.sightPitch=r.lookPitch end
+  local old=r.sightPitch
+  r.sightPitch=math.clamp(old+up*2.07*dt,-TILT,TILT)
+  if r.sightPitch~=old then
+   -- Distribute the remaining travel to the requested stop. Even if aim
+   -- began at a stop, reversing should move both camera and reticle at once.
+   local sign=math.sign(r.sightPitch-old)
+   local step=(r.sightPitch-old)/(sign*TILT-old)
+   r.lookPitch=math.clamp(r.lookPitch+(sign*VERTICAL-r.lookPitch)*step,-VERTICAL,VERTICAL)
+  end
+ else
+  r.lookPitch=math.clamp(r.lookPitch+up*1.72*dt,-VERTICAL,VERTICAL)
+  r.sightPitch=r.lookPitch
+ end
+ r.wasAiming=aimed
+ r.viewYaw=math.clamp(r.viewYaw+(r.sightYaw-r.viewYaw)*k,-ARC,ARC)
+ r.viewPitch=math.clamp(r.viewPitch+(r.lookPitch-r.viewPitch)*k,-VERTICAL,VERTICAL)
+ -- Finish the last sub-pixel of travel exactly at the physical stop.
+ if math.abs(r.sightYaw)==ARC and math.abs(r.viewYaw-r.sightYaw)<.001 then r.viewYaw=r.sightYaw end
+ if math.abs(r.lookPitch)==VERTICAL and math.abs(r.viewPitch-r.lookPitch)<.001 then r.viewPitch=r.lookPitch end
  r.yaw=r.h+r.viewYaw;r.tilt=r.viewPitch
- -- Read both axes first. Never consume the weapon-wheel cursor.
- call('PAD::DISABLE_CONTROL_ACTION','i32,u32,b->',0,lookX,true)
- call('PAD::DISABLE_CONTROL_ACTION','i32,u32,b->',0,lookY,true)
 end
 local function ownView(r)
  return r.cam and r.render and r.camGood~=false and call('CAMERA::IS_CAM_RENDERING','i32->b',r.cam)
@@ -199,7 +224,8 @@ local function frameY(r,h)
 end
 local function traceCam(r,rendered,active,gameplay,err)
  local pitch,_,yaw=call('CAMERA::GET_FINAL_RENDERED_CAM_ROT','i32->v3',2)
- if r.gun then log(string.format('secteur : rendu=%.1f commande=%.1f viseur=%.1f',math.deg(deltaAngle(yaw-r.h)),math.deg(deltaAngle(r.yaw-r.h)),math.deg(r.sightYaw or 0))) end
+ local prev=r.prevCam
+ log(string.format('secteur : rendu=%.1f vertical=%.1f commande=%.1f/%.1f mode=%s entree=%s',math.deg(deltaAngle(yaw-prev[4])),math.deg(pitch),math.deg(prev[5]),math.deg(prev[6]),if prev[7] then 'visee' else 'libre',prev[8] or '-'))
  local screen=call('ENTITY::IS_ENTITY_ON_SCREEN','h->b',r.obj)
  log(string.format('vue id=%d active=%s rendu=%s jeu=%s ecart=%.2fm recul=%.2f pitch=%.3f objet=%s Y sol/moyeu/haut=%.2f/%.2f/%.2f',r.cam,tostring(active),tostring(rendered),tostring(gameplay),err,r.dist,pitch,tostring(screen),frameY(r,0),frameY(r,.22),frameY(r,.47)))
 end
@@ -247,7 +273,10 @@ local function frameRide(r,dt)
  local offset=math.clamp(deltaAngle(r.yaw-r.h),-ARC,ARC)
  local boom=r.h+math.clamp(offset+.18*mix,-ARC,ARC)
  local a,b=math.sin(boom),math.cos(boom)
- local pivot=r.z+.98+.63*mix
+ -- At full left lock the shoulder offset runs out. Keep the line of sight
+ -- above the rider rather than allowing a wider orbit to clear his head.
+ local lift=math.clamp((offset+.18*mix-ARC)/.18,0,1)
+ local pivot=r.z+.98+.63*mix+.41*lift*lift
  local slope=-math.tan(r.tilt)
  -- A wall shortens the boom. Never drop to a free orbit near a corner.
  cameraSpace(r,dt,a,b,pivot,slope)
@@ -264,9 +293,12 @@ local function frameRide(r,dt)
   local err=math.sqrt((x-prev[1])^2+(y-prev[2])^2+(z-prev[3])^2)
   local good=err<.55 and rendered and active
   local edge=if not r.sightYaw or math.abs(r.sightYaw)<ARC-.001 then 0 elseif r.sightYaw>0 then 1 else -1
-  local atStop=edge~=0 and edge~=r.lastEdge and r.time>=(r.changed or 0) and math.abs(r.viewYaw-.73*r.sightYaw)<.006
+  local top=if math.abs(r.lookPitch)<VERTICAL-.001 then 0 elseif r.lookPitch>0 then 1 else -1
   if edge==0 then r.lastEdge=0 end
-  if atStop then r.lastEdge=edge end
+  if top==0 then r.lastTop=0 end
+  local atStop=r.time>=(r.changed or 0) and math.abs(prev[5]-r.sightYaw)<.0001 and math.abs(prev[6]-r.lookPitch)<.0001
+   and ((edge~=0 and edge~=r.lastEdge) or (top~=0 and top~=r.lastTop))
+  if atStop then r.lastEdge=edge;r.lastTop=top end
   if atStop or r.time>=(r.audit or 0) or (good~=r.camGood and r.time>=(r.changed or 0)) then
    r.audit=r.time+(if good then 3 else .4);r.changed=r.time+.25
    local ok,msg=pcall(traceCam,r,rendered,active,game,err);if not ok then log('trace vue '..tostring(msg)) end
@@ -307,7 +339,8 @@ local function frameRide(r,dt)
  call('CAMERA::SET_CAM_ROT','i32,v3,i32,b->',r.cam,r.tilt,0,r.yaw,2,false)
  if not r.fov or math.abs(fov-r.fov)>.05 then call('CAMERA::SET_CAM_FOV','i32,f32->',r.cam,fov);r.fov=fov end
  if not r.render then engage(r) end
- r.prevCam={cx,cy,cz}
+ -- The transform read at the start of the next tick belongs to this cap.
+ r.prevCam={cx,cy,cz,r.h,r.viewYaw,r.viewPitch,r.wasAiming,r.lookSource}
 end
 local function updateCam(r,dt)
  local ok,e=pcall(frameRide,r,dt)
@@ -904,7 +937,7 @@ local function gunControl(p,r,want,wheel)
  local px,py=call('ENTITY::GET_ENTITY_COORDS','h,b->v3',p,true)
  if (px-r.x)^2+(py-r.y)^2>.60^2 then return 'lost' end
  if not want then
-  clearArms(r);resetLook(r);r.focus=false;r.carried=nil;r.emptyCheck=nil;r.magazine=nil;r.requestShot=nil
+  clearArms(r);r.focus=false;r.carried=nil;r.emptyCheck=nil;r.magazine=nil;r.requestShot=nil
   r.gun=false;r.returning=true;r.lastWheel=false;r.shot=false;r.scope=false;r.loading=false
   r.checked=false;r.sample=r.time+.24;r.wristAt=0;r.handDeadline=r.time+1.02
   log('armes : retour '..r.clip);return 'restoring'
@@ -1002,7 +1035,7 @@ local function tick()
   local kind=input.pad_type and input.pad_type() or 'none'
   local sony=kind=='dualsense' or kind=='dualshock'
   log('pad '..kind..' / '..(input.pad_backend and input.pad_backend() or '?'))
-  tell(if pad('LS') or kind~='none' then (if sony then 'Stick gauche | L1 armes | L2/R2 viser/tirer | L3 + gauche : descendre' else 'Stick gauche | LB armes | LT/RT viser/tirer | LS + gauche : descendre') else 'ZQSD / WASD ou pave | Tab armes | souris viser/tirer | 5 descendre')
+  tell(if pad('LS') or kind~='none' then (if sony then 'Stick G conduite, D camera | L1 armes | L2/R2 viser/tirer | L3 + gauche : descendre' else 'Stick G conduite, D camera | LB armes | LT/RT viser/tirer | LS + gauche : descendre') else 'ZQSD / WASD ou pave | Tab armes | souris camera/viser/tirer | 5 descendre')
  end
  local gas,brake,steer,power=driveInput(r)
  local want,wheel=weaponInput(p,r,actual)
@@ -1021,7 +1054,7 @@ local function tick()
    call('PAD::ENABLE_CONTROL_ACTION','i32,u32->',0,RELOAD)
   end
   if r.carried and r.time-r.freed>.45 and not r.scope and r.action=='visee' and not r.aimNote then
-   log('visee MR01, camera verrouillee');r.aimNote=true
+   log('visee MR01, camera 90 H x 30 V');r.aimNote=true
   end
  end
  if r.contact and r.time>=r.contact.check then
@@ -1087,4 +1120,4 @@ local function tick()
 end
 vise.on_tick(function() local ok,e=pcall(tick);if not ok then pcall(stop,tostring(e)) end end)
 vise.on_unload(stop)
-log('0.9.1 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | secteur 90 | camera MR01 verrouillee | reprise apres recharge')
+log('0.9.2 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | souris / stick droit | camera 90 H x 30 V | reprise apres recharge')

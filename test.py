@@ -125,6 +125,7 @@ local vise={gameui={phone={is_open=function() return k.phone end}},ui={on_hud=fu
    if depth<=0 then return false end
    local scale=.5/math.tan(math.rad(camTest.fov*.5))/depth
    buffer.writef32(z,0,.5+lateral*scale*9/16);buffer.writef32(out,0,.5-(rise*math.cos(camTest.pitch)-f*math.sin(camTest.pitch))*scale) else buffer.writef32(out,0,.8-b*.27) end;return true
+ elseif n=='PAD::GET_CONTROL_NORMAL' then assert(p==0 and s=='i32,u32->f32');return k['raw_'..a] or 0
  elseif n=='PAD::GET_CONTROL_UNBOUND_NORMAL' then assert(p==2 and s=='i32,u32->f32');return k[a] or 0
  elseif n=='CAMERA::_CAM_SET_GAMEPLAY_RELATIVE_HEADING_AND_PITCH' then error("gameplay camera write")
  elseif n=='CAMERA::IS_SCREEN_FADED_IN' then return not k.faded
@@ -337,6 +338,67 @@ end
 local function leave()
  go({NUMPAD5=true},1);go({},2);assert(not rider and not attached and not fixture.owned and not fixture.alt and not fixture.batch and not render and not locked)
 end
+-- 092: the free camera must move before first aim, without a weapon.
+for _,device in ipairs({'pad','mouse','fallback'}) do
+ for _,v in ipairs({0,25}) do
+  mounted();if v>0 then go({Z=true},70) end
+  local start=fixture.direct;local created=camTest.creates;local oldH=ride.h
+  local function sweep(sign)
+   local keys={Z=v>0}
+   if device=='pad' then keys.RX=-sign;keys.RY=sign;keys.INPUT_LOOK_LR=sign;keys.INPUT_LOOK_UD=sign
+   elseif device=='mouse' then keys.INPUT_LOOK_LR=-sign;keys.INPUT_LOOK_UD=-sign
+   else keys.raw_INPUT_LOOK_LR=-sign;keys.raw_INPUT_LOOK_UD=-sign end
+   return keys
+  end
+  for _,sign in ipairs({1,-1}) do
+   go(sweep(sign),32)
+   assert(not ride.gun and not ride.marker and not ride.aimPoint and not ride.wasAiming)
+   assert(math.abs(deltaAngle(camTest.yaw-ride.h)-sign*math.rad(45))<.00001 and math.abs(camTest.pitch-sign*math.rad(15))<.00001)
+   assert(ride.lastTop==sign and ride.lastEdge==sign and camTest.creates==created and render and ride.camGood)
+   assert(ride.h==oldH and math.abs(speed*3.6-v)<.01 and fixture.direct==start)
+   local yc,pc=camTest.yaw,camTest.pitch
+   go({Z=v>0},25);assert(math.abs(yc-camTest.yaw)<.00001 and math.abs(pc-camTest.pitch)<.00001)
+   go(sweep(-sign),1);assert((camTest.yaw-yc)*sign<0 and (camTest.pitch-pc)*sign<0)
+  end
+  leave();print('PASS independent 90 x 30 free look both stops hold reverse',device,v)
+ end
+end
+do
+ mounted();local orig=h;local presses=fixture.direct
+ go({RX=-.23,RY=.24},9);go({},18)
+ local start=deltaAngle(camTest.yaw-ride.h);local pitch0=camTest.pitch
+ assert(start>.18 and start<.7 and pitch0>.02 and pitch0<.19)
+ go({LT=true},9);assert(ride.aimPoint and math.abs(ride.viewYaw-start)<.00001 and math.abs(camTest.pitch-pitch0)<.00001)
+ go({LT=true,RY=-.4,RX=.43},4);go({LT=true},16);local pitch1=camTest.pitch;local yaw1=ride.viewYaw
+ assert(yaw1<start and pitch1<pitch0);go({},38);assert(not ride.gun and math.abs(ride.viewYaw-yaw1)<.00001 and math.abs(camTest.pitch-pitch1)<.00001)
+ go({NUMPAD0=true},2);go({Q=true},70);assert(ride.closeView and math.abs(deltaAngle(camTest.yaw-ride.h)-yaw1)<.00001 and math.abs(camTest.pitch-pitch1)<.00001)
+ go({RX=-.22,RY=.44},3);assert(ride.viewYaw>yaw1 and camTest.pitch>pitch1 and fixture.direct==presses)
+ leave();h=orig;print('PASS keep chosen angle across aim, release, weapon exit, framing and steering')
+end
+do
+ mounted();go({INPUT_LOOK_LR=-.19,INPUT_LOOK_UD=-.21},5);go({},21)
+ local yaw0,tilt0,blocks=ride.viewYaw,ride.viewPitch,fixture.lookBlocks
+ for _,button in ipairs({'phone','TAB','LB'}) do
+  go({[button]=true,RX=1,RY=-1,INPUT_LOOK_UD=1},12)
+  assert(math.abs(yaw0-ride.viewYaw)<.00001 and math.abs(tilt0-ride.viewPitch)<.00001 and blocks==fixture.lookBlocks)
+ end
+ go({RX=1,RY=-1},3);assert(fixture.lookBlocks==blocks);go({RX=1,RY=-1},6);assert(ride.viewYaw<yaw0 and ride.viewPitch<tilt0)
+ leave();print('PASS phone and wheel keep axes, grace then free look resumes')
+end
+for _,side in ipairs({-1,1}) do
+ mounted();go({RY=side},26);local limit=side*math.rad(15)
+ assert(math.abs(camTest.pitch-limit)<.00001)
+ go({LT=true},6);assert(math.abs(camTest.pitch-limit)<.00001 and math.abs(ride.sightPitch-limit)<.00001)
+ go({LT=true,RY=side},14);local before=ride.sightPitch;assert(math.abs(camTest.pitch-limit)<.00001)
+ go({LT=true,RY=-side*.31},1);assert(side*(camTest.pitch-limit)<0 and side*(before-ride.sightPitch)>0 and math.abs(before-ride.sightPitch)<.04)
+ go({LT=true,RY=-side},31);assert(math.abs(camTest.pitch+limit)<.00001 and ride.aimPoint)
+ leave();print('PASS anchored vertical stop in aim, immediate reversal without reticle jump',side)
+end
+do
+ mounted();local heading0=h;go({RX=.11},15);assert(ride.viewYaw<-.16 and ride.h==heading0 and not ride.gun)
+ local held=ride.sightYaw;go({RX=-.025,RY=.018},24);assert(ride.sightYaw==held and math.abs(ride.viewYaw-held)<.00001)
+ leave();print('PASS low stick input after SDK dead zone, ignore neutral jitter')
+end
 -- 091: reproduce the exact two 090 traces. The game updates the HUD but
 -- keeps READY false indefinitely, even across a release of aim. A request
 -- is not proof of a hit: do not inject a shot or ammo change for that click.
@@ -382,7 +444,7 @@ for i=1,380 do
  local keys={RMB=aim,INPUT_LOOK_LR=if i%120<60 then 1 else -1,INPUT_LOOK_UD=if i%70<35 then .7 else -.6,
     NUMPAD0=i%69==30,scoped=window<7,loading=window>=7 and window<=16,TAB=window>=32 and window<37,Q=i<230,D=i>=230}
  frame(keys,({8,16,30,50,80})[i%5+1]);assert(ride and render and ride.camGood and camTest.creates==left)
- assert(math.abs(deltaAngle(camTest.yaw-ride.h))<=ARC+.00001)
+ assert(math.abs(deltaAngle(camTest.yaw-ride.h))<=math.rad(45)+.00001 and math.abs(camTest.pitch)<=math.rad(15)+.00001)
 end
 leave();h=beforeHeading;print('PASS continuous camera through turns, aim release, scope, reload and selection at variable frame times')
 mounted();local foreign=fixture.direct;go({RMB=true},5);camTest.other=true;go({RMB=true,LMB=true},3)
@@ -446,7 +508,7 @@ for _,interval in ipairs({16,22,33,50}) do
    camTest.readYaw=h+prev+((i%2==0) and -.026 or .026)
    go({INPUT_LOOK_LR=-sign,RMB=true},1)
    local curr=(camTest.yaw-h)
-   assert(sign*(curr-prev)>=-.00001 and math.abs(curr)<=math.pi*.25*.73+.00001)
+   assert(sign*(curr-prev)>=-.00001 and math.abs(curr)<=math.pi*.25+.00001)
    prev=curr
   end
   assert(math.abs(ride.sightYaw-sign*math.pi*.25)<.00001)
@@ -486,7 +548,7 @@ for _,side in ipairs({-1,1}) do
  local tx,ty=ride.aimPoint[1]-ride.x,ride.aimPoint[2]-ride.y
  local f=-tx*math.sin(h)+ty*math.cos(h);local cross=tx*math.cos(h)+ty*math.sin(h)
  assert(f>.72 and math.abs(cross)<=f+.0001 and side*ride.armYaw>.74 and side*ride.armPitch>.51)
- assert(math.abs((camTest.yaw-h))<.65 and math.abs(camTest.pitch)<.47)
+ assert(math.abs((camTest.yaw-h)-side*math.rad(45))<.0001 and math.abs(camTest.pitch-side*math.rad(15))<.0001,string.format('actual deg H %.6f V %.6f side %d dt %f',math.deg(camTest.yaw-h),math.deg(camTest.pitch),side,fixture.dt or 50))
 end
 local tries=fixture.direct;camTest.readYaw=h+math.pi;go({RMB=true,LMB=true},7);assert(ride.aimPoint==nil and fixture.direct==tries)
 camTest.readYaw=nil;go({RMB=true,LMB=true},6);assert(fixture.direct==tries);leave();print('PASS right stick input, both boundaries, reject behind and no late shot')
