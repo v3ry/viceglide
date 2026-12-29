@@ -100,7 +100,7 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
     n+=1;local u=v.rot
     assert(not v.pos and not v.scale and math.abs(u.x^2+u.y^2+u.z^2+u.w^2-1)<.00001 and u.w>.98)
    end
-   assert(n==(if fixture.brokenAxis then 4 else 6))
+   assert(rows.skel_l_hand and rows.skel_r_hand and n==(if fixture.brokenAxis then 6 else 8))
    if fixture.balanceRefuse then return false,'refused' end
    fixture.bal=rows;return true
   end
@@ -216,8 +216,8 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
  elseif n=='CAMERA::_CAM_SET_GAMEPLAY_RELATIVE_HEADING_AND_PITCH' then error("gameplay camera write")
  elseif n=='CAMERA::IS_SCREEN_FADED_IN' then return not k.faded
  elseif n=='ENTITY::GET_ENTITY_FORWARD_VECTOR' then assert(p==weapon);return 0,1,0
- elseif n=='WEAPON::_GET_CURRENT_PED_WEAPON_GUID' then assert(p==player and buffer.len(a)==16);buffer.writei32(a,0,if k.swap then 71 else 72);return not k.noGuid
- elseif n=='WEAPON::GET_AMMO_IN_CLIP_BY_INVENTORY_UID' then assert(p==player and buffer.readi32(b,0)==(if k.swap then 71 else 72));buffer.writei32(a,0,fixture.rounds or (k.empty and 0 or 6))
+ elseif n=='WEAPON::_GET_CURRENT_PED_WEAPON_GUID' then assert(p==player and buffer.len(a)==16);buffer.writei32(a,0,if k.nullUid then 0 elseif k.swap then 71 else 72);if k.changedTail then buffer.writei32(a,12,53) end;return not k.noGuid
+ elseif n=='WEAPON::GET_AMMO_IN_CLIP_BY_INVENTORY_UID' then assert(p==player and buffer.readi32(b,0)==(if k.nullUid then 0 elseif k.swap then 71 else 72));buffer.writei32(a,0,(k.swap and fixture.secondary) or fixture.rounds or (k.empty and 0 or 6))
  elseif n=='WEAPON::SET_CURRENT_PED_WEAPON_BY_GUID' then
   assert(s=='h,buf,b,i32,b,b,i32->' and p==player and buffer.len(a)==16 and buffer.readi32(a,0)==72)
   assert(b and z==0 and not out and not select(1,...) and select(2,...)==4)
@@ -236,8 +236,10 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
   assert(k.LMB or k.RT);assert(k.RMB or k.LT);assert(not k.scoped and not k.shot and not k.loading and not k.unarmed and not k.air)
   fixture.direct+=1;fixture.target={a,b,z}
   if fixture.spend then
-   assert(fixture.rounds>0 and not k.TAB and not k.phone and not k.swap)
-   fixture.rounds-=1;table.insert(fixture.timeline,t)
+   assert(not k.TAB and not k.phone)
+   if k.swap then assert(fixture.secondary and fixture.secondary>0);fixture.secondary-=1
+   else assert(fixture.rounds>0);fixture.rounds-=1 end
+   table.insert(fixture.timeline,t)
   end
  elseif n=='PAD::DISABLE_CONTROL_ACTION' and (a=='INPUT_LOOK_LR' or a=='INPUT_LOOK_UD') then assert(p==0 and b and not k.TAB and not k.LB and not k.phone);fixture.lookBlocks+=1
  elseif n=='PAD::DISABLE_CONTROL_ACTION' then assert(b==true and (string.find(a,'INPUT_MOVE') or a=='INPUT_SPRINT' or a=='INPUT_JUMP' or a=='INPUT_ATTACK'));blocked+=1
@@ -677,6 +679,76 @@ do
  selected=1
 end
 
+-- 0915: two inventory items, first one empty. Receiving the request in the
+-- mock does not imply a native shooting event. Check both outcomes separately.
+do
+ local orig=selected;selected=12
+ local function aim(padMode,fire,more)
+  local v={notReady=true,swap=true};v[if padMode then 'LT' else 'RMB']=true
+  if fire then v[if padMode then 'RT' else 'LMB']=true end
+  if more then for name,value in pairs(more) do v[name]=value end end
+  return v
+ end
+ local function arm(key,n)
+  fixture.spec=key or 0x362C337E;fixture.secondary=n or 20;fixture.rounds=0
+  fixture.spend=true;fixture.timeline={}
+ end
+ local function finish()
+  fixture.secondary=nil;fixture.rounds=nil;fixture.spec=nil;fixture.timeline=nil;fixture.spend=nil;fixture.dt=nil;leave()
+ end
+ for _,mode in ipairs({'TAB','LB','direct','remount','noReserve','moving'}) do
+  mounted();arm(0x5875B5DC);local padMode=mode=='LB';local gas=mode=='moving'
+  if gas then go({Z=true},50) end
+  go({RMB=true,notReady=true,Z=gas},if mode=='noReserve' then 76 else 8)
+  if mode=='noReserve' then assert(ride.dryId) else assert(ride.magazine) end
+  local jobs,redraw,tries=fixture.refills,fixture.redraw,fixture.direct
+  if mode=='TAB' or padMode then go({[mode]=true},6)
+  elseif mode=='remount' then leave();mounted() end
+  fixture.spec=0x362C337E;local rest=aim(padMode,false,{Z=gas});local fire=aim(padMode,true,{Z=gas})
+  go(rest,13);assert(not ride.magazine and not ride.dryId and ride.aimClip and not ride.loadedClip,mode)
+  for n=1,4 do
+   go(fire,1);go(rest,6);assert(fixture.direct==tries+n and fixture.secondary==20-n and fixture.rounds==0 and not ride.requestShot,mode)
+  end
+  assert(fixture.refills==jobs and fixture.redraw==redraw and not ride.shot and not ride.reloadFault)
+  if gas then assert(speed>0 and ride.clip=='glide') end
+  finish();print('PASS 0915 four fresh requests on loaded secondary, dry primary untouched',mode)
+ end
+ for _,bad in ipairs({'swap','noGuid','noSpec','spec','phone','unarmed','loading','faded','air','shot','TAB','R','empty','nullUid','changedTail'}) do
+  mounted();arm();go(aim(false,false),11);assert(ride.aimClip)
+  local start=fixture.direct;local f=aim(false,true);f[bad]=true
+  if bad=='swap' then f.swap=false;fixture.rounds=9 elseif bad=='spec' then f.spec=0x5875B5DC elseif bad=='empty' then fixture.secondary=0 end
+  go(f,2);go(aim(false,true),10);assert(fixture.direct==start and not ride.burst,bad)
+  finish();print('PASS 0915 no stray secondary dispatch',bad)
+ end
+ mounted();arm();local start=fixture.direct;go({TAB=true,RMB=true,LMB=true,notReady=true},6);go(aim(false,true),20)
+ assert(fixture.direct==start);go(aim(false,false),8);go(aim(false,true),14);assert(fixture.direct==start+1 and not ride.burst)
+ finish();print('PASS 0915 held through selection: release required, pistol never repeats')
+ mounted();arm();fixture.spend=false;go(aim(false,false),8);start=fixture.direct;go(aim(false,true),22)
+ assert(fixture.direct==start+1 and not ride.requestShot and not ride.shot and fixture.secondary==20)
+ finish();print('PASS 0915 no fabricated shooting or retries on ignored request')
+ mounted();arm(0x298D4E30,30);fixture.dt=20;go(aim(true,false),18);go(aim(true,true),52)
+ assert(#fixture.timeline>=5 and fixture.secondary==30-#fixture.timeline and ride.burst)
+ start=fixture.direct;go(aim(true,true,{spec=0x362C337E}),12);go(aim(true,true),12);assert(fixture.direct==start and not ride.burst)
+ finish();print('PASS 0915 secondary automatic follows same UID, cadence and ammo feedback')
+ for _,dt in ipairs({16,33,67}) do
+  mounted();fixture.dt=dt
+  local function motion(moving)
+   local lo,hi={},{};local play=#fixture.plays;local hands=0
+   for j=1,math.ceil(12500/dt) do
+    go({Z=moving},1);local b=fixture.bal;assert(b and ride.checked and not fixture.batch and #fixture.plays==play)
+    local a={b.skel_l_hand.rot.x,b.skel_r_hand.rot.x,b.skel_l_forearm.rot.z,b.skel_r_forearm.rot.z,b.skel_l_upperarm.rot.y,b.skel_r_upperarm.rot.y}
+    for i,v in ipairs(a) do lo[i]=math.min(lo[i] or v,v);hi[i]=math.max(hi[i] or v,v) end
+    hands=math.max(hands,math.abs(a[1]+a[2]))
+   end
+   for i=1,6 do assert(hi[i]-lo[i]>(if moving then .024 else .04),tostring(i)..' span='..(hi[i]-lo[i])) end
+   assert(hands>.042 and (if moving then ride.clip=='glide' else ride.clip=='support'))
+  end
+  motion(false);go({RMB=true},9);assert(fixture.batch and not fixture.bal);go({},math.ceil(1350/dt));assert(fixture.bal and not fixture.batch)
+  go({Z=true},math.ceil(8300/dt));motion(true);go({TAB=true},2);assert(not fixture.bal and not fixture.batch);go({},math.ceil(1400/dt));assert(fixture.bal)
+  finish();print('PASS 0915 independent hands, elbows and upper arms at rest and cruising; yield to aim and wheel',dt)
+ end
+ selected=orig
+end
 -- 0914: replay the two observed wheel-local pairs, not just playback flags.
 do
  local priorModel=selected

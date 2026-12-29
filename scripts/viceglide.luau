@@ -1,4 +1,4 @@
--- ViceGlide 0.9.14 — Electric Unicycle Mod | VISE 1.2.0 | story mode only
+-- ViceGlide 0.9.15 — Electric Unicycle Mod | VISE 1.2.0 | story mode only
 -- ZQSD/WASD / LX,LY : conduite | Tab/L1/pave *, RMB/L2, LMB/R2, R/Cercle | Numpad 5 : monter / descendre | 8 : accelerer | 2 : freiner | 4 / 6 : tourner | 0 : vue | 1/3 : garage | decimal : limite ville
 local Body = require("body_prop")
 local function log(m) vise.log('ViceGlide: '..m) end
@@ -1294,7 +1294,7 @@ do
  end
  function balance.calibrate(p,r)
   assert(anim.pose and anim.pose.is_available(),'API pose')
-  local b={pitch=0,bank=0,drive=0,curve=0,spread=0,fade=0,phase=0}
+  local b={pitch=0,bank=0,drive=0,curve=0,spread=0,fade=0,phase=0,relax=0}
   local ok,why=pcall(function()
    b.low=frame(p,r,'skel_spine0');b.high=frame(p,r,'skel_spine1')
    b.left=bone(p,'skel_l_upperarm');b.right=bone(p,'skel_r_upperarm')
@@ -1311,7 +1311,7 @@ do
   if not b or not b.owned then return end
   local ok,done=pcall(anim.pose.clear_all)
   if not ok or not done then r.balanceExpiry=r.time+.19 end
-  b.owned=false;b.pitch=0;b.bank=0;b.drive=0;b.curve=0;b.spread=0;b.fade=0
+  b.owned=false;b.pitch=0;b.bank=0;b.drive=0;b.curve=0;b.spread=0;b.fade=0;b.relax=0
  end
  function balance.disable(r,why)
   balance.clear(r);r.balance=nil
@@ -1338,7 +1338,20 @@ do
   local open=b.spread+2.9*turn+wave*1.35
   local swing=-3*b.drive+4.4*turn+wave*2.7
   local bend=1.6+2.6*load+2.4*math.abs(turn)+.8*turn+wave*2.25
-  return rotation(0,-side*open*b.fade,swing*b.fade),rotation(0,0,bend*b.fade)
+  -- Unequal periods: one elbow opens, its wrist rolls, then the hand
+  -- settles. Fade this gesture out under load, not the steering response.
+  local ease=b.relax*(1-math.min(1,load+math.abs(b.curve)))
+  local u=b.phase*(if side<0 then .77 else .86)+(if side<0 then .35 else 2.85)
+  local reach=(.5+.5*math.sin(u))^2
+  local loosen=math.sin(1.63*u+.5)
+  local lift=(.5+.5*math.sin(.53*u-.8))^3
+  open+=ease*(2.8+5.6*reach+1.25*loosen)
+  swing+=ease*(3.7*math.sin(u-.85)-1.8*lift-1.6)
+  bend+=ease*(3.6+7.5*reach+6.2*lift)
+  local a=ease*b.fade
+  return rotation(0,-side*open*b.fade,swing*b.fade),
+   rotation(side*3.4*loosen*a,0,bend*b.fade),
+   rotation(side*(6*math.sin(u-.7)+2*loosen)*a,side*3.2*loosen*a,(5*math.sin(u-1.2)-3*lift)*a)
  end
  function balance.apply(p,r,dt,prior,steer,turn,gas,brake,moved)
   local b=r.balance
@@ -1362,6 +1375,7 @@ do
   b.bank=follow(b.bank,7.5*curve,9)
   b.drive=follow(b.drive,drive,6.2);b.curve=follow(b.curve,curve,6.6)
   b.spread=follow(b.spread,1.4+2.2*roll+2.4*math.abs(drive)+3.6*math.abs(curve)+(if r.flight then 6 else 0),6)
+  b.relax=follow(b.relax,if r.flight then 0 else 1-.40*roll,4.2)
   b.phase+=dt*(1.55+.45*roll);b.fade=follow(b.fade,1,7)
   local wave=math.sin(b.phase);local drift=math.sin(b.phase*1.71+.8)
   local pitchOut=b.pitch+.38*wave*b.fade
@@ -1370,8 +1384,8 @@ do
    rows.skel_spine0=lean(b.low,pitchOut,b.bank,.60)
    rows.skel_spine1=lean(b.high,pitchOut,b.bank,.40)
   end
-  rows.skel_l_upperarm,rows.skel_l_forearm=arm(b,-1,.72*wave+.38*drift)
-  rows.skel_r_upperarm,rows.skel_r_forearm=arm(b,1,.65*math.sin(b.phase+.8)-.46*drift)
+  rows.skel_l_upperarm,rows.skel_l_forearm,rows.skel_l_hand=arm(b,-1,.72*wave+.38*drift)
+  rows.skel_r_upperarm,rows.skel_r_forearm,rows.skel_r_hand=arm(b,1,.65*math.sin(b.phase+.8)-.46*drift)
   local ok,why=anim.pose.set_many(p,rows,{weight=1,additive=true,ttl=180})
   assert(ok,why or 'pose refusee');b.owned=true
  end
@@ -1856,11 +1870,19 @@ local function directShot(p,r,recovery,hold)
  if hold and (not count or uid~=hold.id) then r.suppress=true;cancelHold(r);return end
  if recovery then
   if not count or count<=0 or uid~=recovery.id or count>recovery.count or r.requestShot then return end
-  if not hold then log('reprise : nouveau clic confirme sur chargeur '..count..' malgre pret=false') end
+  if recovery.key then
+   -- This is a pre-press observation, not permission to fire a different item.
+   local read,key=pcall(equipped,p)
+   if not read or key~=recovery.key then return end
+   if not hold then log(string.format('reprise : selection %08X chargeur=%d pret=false',key,count)) end
+  elseif not hold then log('reprise : nouveau clic confirme sur chargeur '..count..' malgre pret=false') end
  end
  if not hold and uid and uid~=nullHandle and count then
-  local read,key=pcall(equipped,p)
-  if not read then key=nil end
+  local key=if recovery then recovery.key else nil
+  if not key then
+   local read,value=pcall(equipped,p)
+   if read then key=value end
+  end
   local gap=if key then autoInterval(key) else nil
   if key~=r.lastSpec or not r.specLogged then
    r.lastSpec=key;r.specLogged=true
@@ -1882,29 +1904,39 @@ end
 -- already in progress finish; otherwise request only the equipped GUID.
 local function serviceMagazine(p,r,wheel)
  local now=r.time;local job=r.magazine;local manual=r.reloadEdge
+ -- READY may remain false across a mount or after switching from a dry gun.
+ -- Observe the *current* clip before a physical click, never probe by firing.
+ local watch=r.rawAim and not r.scope and not r.loading and not r.returning and not r.blend and r.checked
+ if not watch or manual then r.aimClip=nil end
  if wheel or now<(r.wheelGrace or 0) then
-  r.magazine=nil;r.emptyCheck=nil;r.requestShot=nil;r.dryId=nil;r.loadedClip=nil;return
+  r.magazine=nil;r.emptyCheck=nil;r.requestShot=nil;r.dryId=nil;r.loadedClip=nil;r.aimClip=nil;r.wasWatching=false;return
  end
+ local sampling=watch and not r.rawFire and not manual
+ local first=sampling and not r.wasWatching
+ r.wasWatching=sampling
  if not job and not manual and not r.emptyCheck and not (r.rawAim or r.rawFire) then return end
- if not job and not manual and not r.emptyCheck and now<(r.magCheck or 0) then return end
+ if not job and not manual and not r.emptyCheck and now<(r.magCheck or 0) and not first then return end
  if job and now<job.poll and not r.loading then return end
  r.magCheck=now+.19
  if call('ANIMSCENE::_IS_CUTSCENE_PLAYING','->b') or call('CAMERA::IS_CINEMATIC_CAM_RENDERING','->b')
   or not call('CAMERA::IS_SCREEN_FADED_IN','->b') or not ownView(r)
   or (vise.gameui and vise.gameui.phone and vise.gameui.phone.is_open and vise.gameui.phone.is_open())
   or not call('WEAPON::IS_PED_ARMED','h,i32->b',p,4) then
-  r.magazine=nil;r.emptyCheck=nil;r.loadedClip=nil;return
+  r.magazine=nil;r.emptyCheck=nil;r.loadedClip=nil;r.aimClip=nil;return
  end
  local n,id,uid=clipCount(p)
- if n==nil or not id or not uid or id==nullHandle then r.magazine=nil;r.emptyCheck=nil;r.loadedClip=nil;return end
- if r.emptyCheck and id~=r.emptyCheck then r.emptyCheck=nil;return end
+ if n==nil or not id or not uid or id==nullHandle then r.magazine=nil;r.emptyCheck=nil;r.loadedClip=nil;r.aimClip=nil;return end
+ if r.aimClip and (id~=r.aimClip.id or n==0) then r.aimClip=nil end
+ if r.emptyCheck and id~=r.emptyCheck then r.emptyCheck=nil;if n==0 then return end end
  if n>0 or id~=r.dryId then r.dryId=nil end
  if r.loadedClip and (r.loadedClip.id~=id or n==0) then r.loadedClip=nil end
  if r.loadedClip and r.loadedClip.blocked and call('WEAPON::IS_PED_WEAPON_READY_TO_SHOOT','h->b',p) then
   r.loadedClip.blocked=false;log('reprise : pret=true')
  end
  if job then
-  if job.id~=id then r.magazine=nil;r.emptyCheck=nil;log('recharge annulee : autre arme');return end
+  if job.id~=id then
+   r.magazine=nil;r.emptyCheck=nil;r.wasWatching=false;log('recharge annulee : autre arme');return
+  end
   job.poll=now+.06
   if n>job.before then
    r.untilGun=math.max(r.untilGun or 0,now+.45)
@@ -1937,7 +1969,16 @@ local function serviceMagazine(p,r,wheel)
   local ok,accepted=pcall(call,'WEAPON::_RELOAD_PED_WEAPON_BY_GUID','h,buf->b',p,uid)
   log('recharge GUID : requete='..tostring(ok and accepted));return
  end
- if n>0 then r.emptyCheck=nil end
+ if n>0 then
+  r.emptyCheck=nil
+  if sampling and not r.shot and not r.requestShot then
+   r.aimClip=nil
+   if not call('WEAPON::IS_PED_WEAPON_READY_TO_SHOOT','h->b',p) then
+    local ok,key=pcall(equipped,p)
+    if ok and key and key~=0 then r.aimClip={id=id,key=key,count=n,at=now} end
+   end
+  end
+ end
  if not manual and (n~=0 or r.dryId==id) then return end
  if manual and r.loadedClip and n>=r.loadedClip.count then return end
  if r.shot or not r.checked or r.blend or r.returning then return end
@@ -1978,13 +2019,21 @@ local function trigger(p,r,wheel)
  local ready=armed and can and not air
  if not r.noted or r.fireReady~=ready then
   log(string.format('clic entree=%s arme=%s pret=%s air=%s vise=%s XY=%.1f cible=%s appuis=%s demande=%s',tostring(live),tostring(armed),tostring(can),tostring(air),tostring(r.scope),r.actual*3.6,tostring(r.aimPoint~=nil),tostring(r.checked and not r.blend),tostring(r.rawAim)))
+  if armed and not air and not can and not r.scope and not r.noted then
+   local read,n,id=pcall(clipCount,p);local spec,key=pcall(equipped,p)
+   log(string.format('selection : arme=%08X chargeur=%s meme=%s',if spec and key then key else 0,if read then tostring(n) else '?',tostring(r.aimClip~=nil and r.aimClip.id==id)))
+  end
   r.noted=true;r.fireReady=ready
  end
- -- Only a fresh press or a continuously held, confirmed automatic burst on
- -- the same refilled weapon can recover from a latched false READY.
- if hold and (not armed or air) then cancelHold(r);r.suppress=true;return end
- if can and r.loadedClip then r.loadedClip.blocked=false end
- local recovery=if armed and not air and not r.scope and not can and r.loadedClip and r.loadedClip.blocked then r.loadedClip else nil
+ -- No delayed trigger: same refilled weapon or loaded selection confirmed
+ -- before this click, re-read inside directShot. Holds require ammo drops.
+ if (hold or not r.scope) and (not armed or air) then cancelHold(r);r.suppress=true;return end
+ if can then r.aimClip=nil;if r.loadedClip then r.loadedClip.blocked=false end end
+ local recovery=nil
+ if armed and not air and not r.scope and not can then
+  if r.loadedClip and r.loadedClip.blocked then recovery=r.loadedClip
+  elseif r.aimClip and (hold or r.time-r.aimClip.at<=.45) then recovery=r.aimClip end
+ end
  if not ready and not recovery then return end
  if call('ANIMSCENE::_IS_CUTSCENE_PLAYING','->b') or call('CAMERA::IS_CINEMATIC_CAM_RENDERING','->b') or not ownView(r) then return end
  if not r.scope then directShot(p,r,recovery,hold);return end
@@ -2056,7 +2105,7 @@ local function gunControl(p,r,want)
  if (px-r.x)^2+(py-r.y)^2>.60^2 then return 'lost' end
  if not want then
   cancelHold(r);clearArms(r);r.focus=false;r.carried=nil;r.emptyCheck=nil;r.magazine=nil;r.requestShot=nil
-  r.gun=false;r.returning=true;r.shot=false;r.scope=false;r.loading=false
+  r.gun=false;r.returning=true;r.shot=false;r.scope=false;r.loading=false;r.aimClip=nil;r.wasWatching=false
   r.checked=false;r.sample=r.time+.24;r.wristAt=0;r.handDeadline=r.time+1.02
   log('armes : retour '..r.clip);return 'restoring'
  end
@@ -2335,7 +2384,7 @@ local function tick()
   if r.magazine and r.rawFire and not r.burst then r.suppress=true end
   if not r.reloadFault then
    local ran,err=pcall(serviceMagazine,p,r,wheel)
-   if not ran then r.magazine=nil;r.reloadFault=true;log('recharge suspendue : '..tostring(err)) end
+   if not ran then r.magazine=nil;r.aimClip=nil;r.reloadFault=true;log('recharge suspendue : '..tostring(err)) end
   end
   local okArm,why=pcall(aimArms,p,r,dt,wheel)
   if not okArm then clearArms(r);r.armFault=true;log('bras desactives : '..tostring(why)) end
@@ -2352,4 +2401,4 @@ local function tick()
 end
 vise.on_tick(function() local ok,e=pcall(tick);if not ok then pcall(stop,tostring(e)) end end)
 vise.on_unload(stop)
-log('0.9.14 | One Wheel. No Rules. | remontee | equilibre | Tab/LB/* armes | relax | approche | reception | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
+log('0.9.15 | One Wheel. No Rules. | secondaire | idle | remontee | equilibre | Tab/LB/* armes | relax | approche | reception | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
