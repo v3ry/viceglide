@@ -7,7 +7,8 @@ ROOT=Path(__file__).resolve().parents[1]
 code=(ROOT/'scripts/monoroue.luau').read_text('utf-8')
 profiles=re.findall(r"id='([^']+)',name='([^']+)',make='([^']+)',asset='([^']+)',limit=(\d+)",code)
 check([p[0] for p in profiles]==['mr01']+KEYS,'wrong order or duplicate profile')
-check([int(p[4]) for p in profiles]==[25,35,45,55,60,70,90,107,108],'unexpected speed cap')
+check([int(p[4]) for p in profiles]==[25,35,45,55,60,70,90,107,50,58,89,108],'unexpected speed cap')
+check([p[2] for p in profiles]==['Leonida','InMotive','InMotive','NoxFet','KingTone','KingTone','InMotive','KingTone','BeGlide','BeGlide','BeGlide','InMotive'],'unexpected HUD brand')
 allowed={x.split('=')[0] for x in PALETTE}
 folder=ROOT/'model/garage'
 check({f.stem for f in folder.glob('*.obj')}=={p[3] for p in profiles[1:]},'wrong fleet')

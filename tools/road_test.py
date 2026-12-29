@@ -7,8 +7,8 @@ import argparse, sys, tempfile, subprocess
 ap=argparse.ArgumentParser(description=__doc__)
 ap.add_argument('luau',type=Path);ap.add_argument('--seconds',type=int,default=80)
 ap.add_argument('--mode',choices=('mixed','city','keyboard','legacy','sonde'),default='mixed')
-ap.add_argument('--seed',type=int,default=95);ap.add_argument('--first',type=int,default=1);ap.add_argument('--last',type=int,default=9)
-a=ap.parse_args();assert 1<=a.first<=a.last<=9 and 35<=a.seconds<=7200
+ap.add_argument('--seed',type=int,default=96);ap.add_argument('--first',type=int,default=1);ap.add_argument('--last',type=int,default=12)
+a=ap.parse_args();assert 1<=a.first<=a.last<=12 and 35<=a.seconds<=7200
 repo=Path(__file__).resolve().parents[1]
 if not (repo/'scripts/monoroue.luau').is_file():repo=Path.cwd()
 path=repo/'scripts/monoroue.luau'

@@ -1,5 +1,5 @@
 """Original MR01 fleet — isolated Python with bpy 4.3 (not a live scene).
-Usage: python garage.py fresh_output_directory [--render]. Metres, +Y forward.
+Usage: python garage.py fresh_output_directory [--render] [--new-only]. Metres, +Y forward.
 The pedal decks match MR01 079. Shells are stylised, not manufacturer CAD.
 """
 from pathlib import Path
@@ -15,6 +15,9 @@ styles={
  's22':(.248,.585,.385,'Stop',.32),
  'v13':(.276,.639,.415,'Cobalt',-.08),
  'f18':(.235,.578,.354,'Light',-.31),
+ 'falko':(.182,.446,.306,'Light',-.23),
+ 't4x':(.217,.542,.356,'Stop',.12),
+ 'xr30':(.254,.631,.465,'Cobalt',-.07),
  'p6': (.273,.662,.448,'Alloy',.16),
 }
 import bpy as b, mathutils as mu, os
@@ -73,6 +76,43 @@ def shell(k):
    ring(n,m,[(k*a,z) for a,z in [(x0,inner),(x1,inner),(x1,rad-.006),(x1-.002,rad),(x0,rad)][::k]],midH)
   for i in range(9):radial('Tick',C if i<7 else 'Pad',k*.064,.09*(i-4),.15,(.003,.009,.004),.001,midH)
   box('Rest','Grip',(k*.067,0,.317),(.023,.166,.106),.011);return
+ if key=='falko':
+  # Compact beak with a narrow wing and short travel, light outer shell.
+  P=[(-.153,.278),(-.086,.164),(.067,.164),(.149,.238),(.153,.337),(.110,.409),(-.044,.431),(-.130,.393)]
+  panel('Pod','Ice',x,.048,P,.015)
+  panel('Recess','Grip',k*.084,.012,[(-.134,.275),(-.069,.18),(.05,.18),(.136,.257),(.11,.324),(-.045,.381)],.008)
+  panel('Wing',C,k*.091,.012,[(-.124,.273),(-.054,.195),(.096,.262),(.122,.303),(-.029,.251)],.006)
+  for i in range(4):box('Feather','Alloy',(.093*k,-.078+.024*i,.31+i*.009),(.012,.012,.038),.003,-.45)
+  box('Cuff','Grip',(.094*k,.002,.378),(.029,.151,.072),.014,-.085)
+  for end in (-1,1):
+   box('Brace','Rim',(.094*k,end*.097,.343),(.027,.036,.106),.011,-end*.3)
+   box('Bushing',C,(.109*k,end*.095,.352),(.006,.022,.035),.002,-end*.3)
+  return
+ if key=='t4x':
+  # Exposed central shock, contrasting X-shaped cage and squared bump stops.
+  panel('Case','Grip',x,.051,[(-.177,.22),(-.124,.168),(.12,.168),(.175,.244),(.172,.489),(-.172,.489)],.015)
+  for end in (-1,1):
+   box('Pack','Rim',(k*.084,end*.092,.345),(.019,.121,.289),.009)
+   box('Bar',C,(k*.096,end*.153,.345),(.013,.023,.278),.006)
+   for ss in (-1,1):box('Truss',C,(k*.095,end*.082,.345+ss*.073),(.015,.021,.178),.006,ss*end*.75)
+   box('Pad','Grip',(k*.102,end*.094,.443),(.025,.083,.093),.012,.29*end)
+  box('Strut','Alloy',(k*.085,0,.343),(.022,.038,.291),.01)
+  for i in range(10):box('Coil','Ice',(k*.097,0,.288+i*.014),(.015,.051,.007),.002,.08,seg=2)
+  for zz in (.256,.451):box('Bell',C,(k*.097,0,zz),(.02,.049,.048),.008)
+  return
+ if key=='xr30':
+  # Long, low twin panniers under a raised bridge with layered cooling fins.
+  panel('Keel','Rim',x,.049,[(-.232,.244),(-.169,.167),(.146,.167),(.232,.228),(.227,.416),(.166,.587),(-.178,.587),(-.222,.413)],.018)
+  for end in (-1,1):
+   box('Pack',C,(k*.086,end*.102,.295),(.024,.187,.209),.011)
+   box('Cap','Grip',(k*.098,end*.102,.295),(.009,.17,.182),.004)
+   for i in range(5):box('Cooling','Pad',(k*.103,end*.102,.25+i*.022),(.006,.13,.009),.003,end*.136,seg=2)
+   box('Bullbar','Alloy',(k*.09,end*.201,.362),(.022,.026,.325),.01,.14*end)
+   box('Knee','Grip',(k*.093,end*.114,.502),(.041,.107,.166),.019,.18*end)
+   box('Beacon',C,(k*.114,end*.122,.518),(.006,.014,.101),.003,.18*end)
+  panel('Slash','Ice',k*.096,.012,[(-.181,.399),(.19,.406),(.183,.445),(.016,.416),(-.149,.418)])
+  for i in range(3):box('Gauge','Light',(k*.088,0,.472+.025*i),(.012,.072-i*.015,.01),.003)
+  return
  if key=='v9':
   P=[(-W,.258),(-.082,.159),(.084,.159),(W,.247),(W-.012,H-.092),(.097,H-.021),(-.084,H-.021),(-W,H-.071)]
  elif key=='aero':
@@ -117,6 +157,7 @@ def shell(k):
 def fleet():
  for key_ in styles:
   global key,Z,H,L,C,slope
+  if '--new-only' in sys.argv and key_ not in ('falko','t4x','xr30'):continue
   key=key_;Z,H,L,C,slope=styles[key];setup()
   width=.030 if key in ('v8s','v9') else .036
   ring('Casing','Grip',[(width*cos(i*tau/16),Z-.039+.035*sin(i*tau/16)) for i in range(16)],rot=True)
@@ -140,7 +181,17 @@ def fleet():
     box('Lamp pod','Grip',(0,e*(d+.009),H-.076),(.128,.058,.068),.012)
     for k in (-1,1):box('Beam','Light' if e>0 else 'Stop',(.027*k,e*(d+.04),H-.071),(.045,.009,.016 if key!='s22' else .032),.004)
     for j in range(3):box('Louvre','Pad',(0,e*(d+.04),H-.095-j*.006),(.068,.005,.003),.001,seg=1)
-   if key in ('s22','f18','p6'):
+   if key=='falko':
+    for k in (-1,1):box('Post','Alloy',(0,k*.068,H+.016),(.04,.023,.059),.009)
+    box('Handle','Grip',(0,0,H+.051),(.059,.16,.026),.011)
+   if key=='t4x':
+    box('Skid','Stop',(0,-.196,.373),(.091,.027,.221),.01,.12)
+    for j in range(4):box('Shock','Alloy',(0,-.216,.366+j*.016),(.07,.024,.009),.003)
+   if key=='xr30':
+    box('Seat','Grip',(0,-.027,H+.017),(.142,.286,.054),.023,-.05)
+    box('Visor','Ice',(0,.206,H-.031),(.184,.072,.022),.009,-.15)
+    box('Tailbar','Stop',(0,-.239,H-.058),(.124,.014,.013),.004)
+   if key in ('s22','f18','p6','xr30'):
     box('Tail','Rim',(0,-Z-.005,Z+.039),(.072,.044,.18),.011,.26)
     box('Signal','Stop',(0,-Z-.031,Z+.056),(.061,.009,.044),.003,.26)
   b.ops.object.select_all(action='SELECT')

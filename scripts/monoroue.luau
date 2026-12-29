@@ -1,4 +1,4 @@
--- MR01 0.9.5 | VISE 1.2.0 | story mode only
+-- MR01 0.9.6 | VISE 1.2.0 | story mode only
 -- ZQSD/WASD / LX,LY : conduite | Tab/L1, RMB/L2, LMB/R2, R/Cercle | Numpad 5 : monter / descendre | 8 : accelerer | 2 : freiner | 4 / 6 : tourner | 0 : vue | 1/3 : garage | decimal : limite ville
 local Body = require("body_prop")
 local function log(m) vise.log('MR01: '..m) end
@@ -9,14 +9,17 @@ local key=vise.input.is_down
 -- Acceleration and emergency braking are gameplay tuning, in m/s².
 local fleet={
  {id='mr01',name='MR01',make='Leonida',asset='v3_mr01',limit=25,accel=2.2,brake=5.0,rgb={131,236,223}},
- {id='v8s',name='V8S',make='INMOTION',asset='v3_mr_v8s',limit=35,accel=2.05,brake=4.3,rgb={121,195,255}},
- {id='v9',name='V9',make='INMOTION',asset='v3_mr_v9',limit=45,accel=2.45,brake=4.9,rgb={254,132,110}},
- {id='aero',name='AERO',make='NOSFET',asset='v3_mr_aero',limit=55,accel=3.0,brake=5.6,rgb={161,238,136}},
- {id='s16',name='S16 Pro',make='KingSong',asset='v3_mr_s16',limit=60,accel=3.15,brake=5.7,rgb={255,195,91}},
- {id='s22',name='S22 Pro+',make='KingSong',asset='v3_mr_s22',limit=70,accel=3.45,brake=6.1,rgb={255,116,104}},
- {id='v13',name='V13',make='INMOTION',asset='v3_mr_v13',limit=90,accel=3.5,brake=6.25,rgb={176,154,250}},
- {id='f18',name='F18',make='KingSong',asset='v3_mr_f18',limit=107,accel=4.5,brake=6.8,rgb={106,218,255}},
- {id='p6',name='P6 piste',make='INMOTION',asset='v3_mr_p6',limit=108,accel=5.1,brake=7.15,rgb={255,155,72}},
+ {id='v8s',name='V8S',make='InMotive',asset='v3_mr_v8s',limit=35,accel=2.05,brake=4.3,rgb={121,195,255}},
+ {id='v9',name='V9',make='InMotive',asset='v3_mr_v9',limit=45,accel=2.45,brake=4.9,rgb={254,132,110}},
+ {id='aero',name='AERO',make='NoxFet',asset='v3_mr_aero',limit=55,accel=3.0,brake=5.6,rgb={161,238,136}},
+ {id='s16',name='S16 Pro',make='KingTone',asset='v3_mr_s16',limit=60,accel=3.15,brake=5.7,rgb={255,195,91}},
+ {id='s22',name='S22 Pro+',make='KingTone',asset='v3_mr_s22',limit=70,accel=3.45,brake=6.1,rgb={255,116,104}},
+ {id='v13',name='V13',make='InMotive',asset='v3_mr_v13',limit=90,accel=3.5,brake=6.25,rgb={176,154,250}},
+ {id='f18',name='F18',make='KingTone',asset='v3_mr_f18',limit=107,accel=4.5,brake=6.8,rgb={106,218,255}},
+ {id='falko',name='Falko',make='BeGlide',asset='v3_mr_falko',limit=50,accel=2.9,brake=5.35,rgb={79,224,242}},
+ {id='t4x',name='T4X',make='BeGlide',asset='v3_mr_t4x',limit=58,accel=3.45,brake=6.0,rgb={255,106,82}},
+ {id='xr30',name='XR30',make='BeGlide',asset='v3_mr_xr30',limit=89,accel=4.05,brake=6.65,rgb={111,163,255}},
+ {id='p6',name='P6 piste',make='InMotive',asset='v3_mr_p6',limit=108,accel=5.1,brake=7.15,rgb={255,155,72}},
  }
 local function preference()
  if vise.storage and vise.storage.get then
@@ -292,7 +295,7 @@ local function traceCam(r,rendered,active,gameplay,err)
  local prev=r.prevCam
  log(string.format('secteur : rendu=%.1f vertical=%.1f commande=%.1f/%.1f mode=%s entree=%s',math.deg(deltaAngle(yaw-prev[4])),math.deg(pitch),math.deg(prev[5]),math.deg(prev[6]),if prev[7] then 'visee' else 'libre',prev[8] or '-'))
  local screen=call('ENTITY::IS_ENTITY_ON_SCREEN','h->b',r.obj)
- log(string.format('vue id=%d active=%s rendu=%s jeu=%s ecart=%.2fm recul=%.2f pitch=%.3f objet=%s Y sol/moyeu/haut=%.2f/%.2f/%.2f',r.cam,tostring(active),tostring(rendered),tostring(gameplay),err,r.dist,pitch,tostring(screen),frameY(r,0),frameY(r,.22),frameY(r,.47)))
+ log(string.format('vue id=%d active=%s rendu=%s jeu=%s ecart=%.2fm recul=%.2f FOV=%.1f pitch=%.3f objet=%s Y sol/moyeu/haut=%.2f/%.2f/%.2f',r.cam,tostring(active),tostring(rendered),tostring(gameplay),err,prev[9],prev[10],pitch,tostring(screen),frameY(r,0),frameY(r,.22),frameY(r,.47)))
 end
 local function cameraSpace(r,dt,a,b,z,slope)
  if r.sight then
@@ -318,6 +321,22 @@ local function cameraSpace(r,dt,a,b,z,slope)
   if q and q~=0 then r.sight=q;r.sx=r.x;r.sy=r.y;r.sa=a;r.sb=b end
  end
 end
+-- Fit both the tyre and the rider in the vertical field. Use the actual boom
+-- and optical axis (not just distance): at the yaw stop they differ, and
+-- upward pitch changes depth. Do not feed previous screen coords into zoom.
+local function rideLens(dist,side,tilt,eye)
+ local ct,st=math.cos(tilt),math.sin(tilt)
+ local along=dist*math.cos(side)
+ local function span(z,margin)
+  local up=z-eye
+  local f=along-margin
+  return math.abs(up*ct-f*st)/math.max(.15,f*ct+up*st)
+ end
+ -- Allow 9% at the lower edge and 7% over the head. Close walls still
+ -- take priority: never push the camera through scenery to show the tyre.
+ local half=math.max(1.37/dist,span(-.02,.285)/.82,span(2.12,.18)/.86)
+ return math.clamp(2*math.deg(math.atan(half)),49,87)
+end
 local function frameRide(r,dt)
  local toggle=key('NUMPAD0')
  if toggle and not r.toggle then
@@ -341,7 +360,7 @@ local function frameRide(r,dt)
  -- At full left lock the shoulder offset runs out. Keep the line of sight
  -- above the rider rather than allowing a wider orbit to clear his head.
  local lift=math.clamp((offset+.18*mix-ARC)/.18,0,1)
- local pivot=r.z+.98+.63*mix+.41*lift*lift
+ local pivot=r.z+.98+.32*mix+.76*lift*lift
  local slope=-math.tan(r.tilt)
  -- A wall shortens the boom. Never drop to a free orbit near a corner.
  cameraSpace(r,dt,a,b,pivot,slope)
@@ -384,11 +403,13 @@ local function frameRide(r,dt)
  end
  -- Numpad 0 changes framing, never ownership. Both views use the same stops.
  r.zoom=(r.zoom or 0)+((if r.closeView then 1 else 0)-(r.zoom or 0))*(1-math.exp(-11*dt))
- local dist=math.min(r.dist,FAR-1.22*mix-.68*r.zoom*(1-mix))
+ -- Shoulder only, never the old 1.22 m push-in. Aiming from the optional
+ -- close view eases OUT to the wide boom, then restores the selected preset.
+ local dist=math.min(r.dist,FAR-.68*r.zoom*(1-mix))
  -- Lift over the rider at very short distances instead of crossing his back.
  pivot=math.max(pivot,r.z+2.01-1.10*math.clamp((dist-.42)/1.04,0,1))
  local cx,cy,cz=r.x+a*dist,r.y-b*dist,math.max(r.z+.46,pivot+slope*dist)
- local fov=math.clamp(2*math.deg(math.atan((1.37-.78*mix)/dist)),49,87)
+ local fov=rideLens(dist,boom-r.yaw,r.tilt,cz-r.z)
  if not r.cam then
   if not game then return end
   local id
@@ -405,7 +426,7 @@ local function frameRide(r,dt)
  if not r.fov or math.abs(fov-r.fov)>.05 then call('CAMERA::SET_CAM_FOV','i32,f32->',r.cam,fov);r.fov=fov end
  if not r.render then engage(r) end
  -- The transform read at the start of the next tick belongs to this cap.
- r.prevCam={cx,cy,cz,r.h,r.viewYaw,r.viewPitch,r.wasAiming,r.lookSource}
+ r.prevCam={cx,cy,cz,r.h,r.viewYaw,r.viewPitch,r.wasAiming,r.lookSource,dist,fov}
 end
 local function updateCam(r,dt)
  local ok,e=pcall(frameRide,r,dt)
@@ -1477,4 +1498,4 @@ local function tick()
 end
 vise.on_tick(function() local ok,e=pcall(tick);if not ok then pcall(stop,tostring(e)) end end)
 vise.on_unload(stop)
-log('0.9.5 | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
+log('0.9.6 | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')

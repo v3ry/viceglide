@@ -402,7 +402,7 @@ do
  fixture.missing='v3_mr_v9';mounted();assert(ride.index==1 and fixture.stored=='mr01');leave();fixture.missing=nil
  fixture.stored='bogus';assert(preference()==1);fixture.stored='mr01'
  print('PASS VFS missing, timeout, cancellation and safe fallback')
- local vmax={25,35,45,55,60,70,90,107,108};assert(#fleet==#vmax)
+ local vmax={25,35,45,55,60,70,90,107,50,58,89,108};assert(#fleet==#vmax)
  for i,f in ipairs(fleet) do
   for _,delta in ipairs({10,16,33,50,80}) do
    selected=i;mounted();fixture.dt=delta;assert(ride.index==i and f.limit==vmax[i] and model==f.asset)
@@ -449,7 +449,7 @@ do
  print('PASS wall at 108 km/h and held throttle')
  selected=6;mounted()
  for _,res in ipairs({{640,480},{1280,720},{1920,1080},{3440,1440},{3840,2160}}) do
-  fixture.width,fixture.heightPx=res[1],res[2];assert(display()['KingSong  S22 Pro+'])
+  fixture.width,fixture.heightPx=res[1],res[2];assert(display()['KingTone  S22 Pro+'])
  end
  fixture.width,fixture.heightPx=nil,nil
  local before=fixture.saves;go({NUMPAD1=true},1);go({NUMPAD1=true},4);go({},1);go({NUMPAD3=true},1);assert(not ride.choice and fixture.saves==before)
@@ -461,16 +461,16 @@ do
  go({S=true},65);go({},15);go({LS=true,LB=true,DPAD_DOWN=true},3);assert(ride.city);go({},50);assert(ride.canPick)
  go({LS=true,DPAD_DOWN=true},2);assert(not ride.city and display()['MAX  108']);go({Z=true},180);assert(ride.kmh==108);leave()
  print('PASS optional stationary city limiter, held keys, no Taxi overlap and original ceiling restored')
- selected=9;mounted();local modern=vise.ui.draw_text_px;local calls={}
+ selected=#fleet;mounted();local modern=vise.ui.draw_text_px;local calls={}
  vise.ui.draw_text_px=function()return false end
  vise.ui.draw_text=function(a,b,msg,r,g,blue,alpha)assert(r<=1 and alpha<=1);calls[msg]=true end
- go({Z=true},195);hud();fixture.capture={};hud();assert(ride.basic and calls['INMOTION  P6 piste'] and calls['KM/H'] and calls['MAX 108'] and calls['PIC 108'] and #fixture.capture==4+#segments[2]+#segments[1]+#segments[9],'segments '..#fixture.capture)
- fixture.capture=nil;vise.ui.draw_text_px=nil;go({S=true},100);go({},25);go({NUMPAD1=true},1);hud();assert(calls['Choix'] and calls['KingSong  F18']);leave()
+ go({Z=true},195);hud();fixture.capture={};hud();assert(ride.basic and calls['InMotive  P6 piste'] and calls['KM/H'] and calls['MAX 108'] and calls['PIC 108'] and #fixture.capture==4+#segments[2]+#segments[1]+#segments[9],'segments '..#fixture.capture)
+ fixture.capture=nil;vise.ui.draw_text_px=nil;go({S=true},100);go({},25);go({NUMPAD1=true},1);hud();assert(calls['Choix'] and calls['BeGlide  XR30']);leave()
  vise.ui.draw_text_px=modern;vise.ui.draw_text=nil;print('PASS primitive speedometer when the bridge rejects or lacks sized fonts')
  selected=2;mounted();go({NUMPAD1=true},1);go({NUMPAD1=true,NUMPAD3=true},26);assert(not ride.choice and ride.index==2)
  go({},2);go({LS=true,DPAD_RIGHT=true,DPAD_DOWN=true},25);assert(not ride.choice and not ride.city);leave()
  print('PASS reject ambiguous garage shortcuts')
- selected=9;mounted();go({Z=true},220);local savedX=x;local savedY=y;local writes=c
+ selected=#fleet;mounted();go({Z=true},220);local savedX=x;local savedY=y;local writes=c
  x+=7;go({Z=true},2);assert(not ride and not rider and not attached and x==savedX+7 and y==savedY and c==writes)
  print('PASS no pullback or odometer spike on external displacement')
  selected=2;mounted();fixture.freezeWheel=true;go({Z=true},11);assert(ride.kmh==0 and ride.trip==0 and speed>0)
@@ -875,6 +875,53 @@ mounted();go({Z=true},70);go({Z=true,RMB=true,scoped=true},2);scene.armed=true;g
 mounted();go({W=true},55);fixture.denyLeg=true;go({W=true,RMB=true,scoped=true},17);assert(ride.clip=='glide' and fixture.batch and speed==25/3.6 and ride.scope);fixture.denyLeg=nil;leave();print('PASS no second leg task')
 mounted();go({W=true},55);go({W=true,RMB=true,scoped=true},5);fixture.ignored=true;go({W=true,RMB=true,scoped=true},20);assert(not rider and not attached and not fixture.batch and not quarantine);fixture.ignored=false;print('PASS lost stance: clean dismount instead of standing on asphalt')
 mounted();go({Z=true},65);go({Z=true,RMB=true,scoped=true},15);assert(fixture.batch);go({Z=true,RMB=true,LMB=true,scoped=true,notReady=true},25);assert(fixture.batch and ride.checked and ride.armOwned and attached and speed==25/3.6);leave();print('PASS cooldown cannot remove seat')
+-- 096: project the lower tyre, casing and rider independently of the mocked
+-- GET_SCREEN_COORD stub. Include frames of the transition, not just the end.
+do
+ local highest,lowest,frames=1,0,0
+ local function envelope()
+  local q,p=camTest.yaw,camTest.pitch
+  local dx,dy=ride.x-camTest.x,ride.y-camTest.y
+  local along=-dx*math.sin(q)+dy*math.cos(q)
+  local lateral=dx*math.cos(q)+dy*math.sin(q)
+  local scale=math.tan(math.rad(camTest.fov/2))
+  for _,pt in {{0,.075},{.16,.22},{.34,.271},{.73,.258},{2.07,.15}} do
+   for _,sign in {-1,1} do
+    local rise=ride.z+pt[1]-camTest.z
+    local f=along+sign*pt[2]
+    local depth=f*math.cos(p)+rise*math.sin(p)
+    local sy=.5-.5*(rise*math.cos(p)-f*math.sin(p))/depth/scale
+    local sx=.5*(math.abs(lateral)+pt[2])/depth/scale*3/4
+    assert(depth>0 and sy>.039 and sy<.955 and sx<.42,string.format('out of frame: y%.4f x%.4f tilt%.3f distance%.3f',sy,sx,p,along))
+    highest=math.min(highest,sy);lowest=math.max(lowest,sy)
+   end
+  end
+  frames+=1
+ end
+ local prev=selected;scene.armed=true
+ for i,f in fleet do
+  selected=i;mounted();assert(ride.index==i)
+  if i%2==0 then go({NUMPAD0=true},1);go({},18) end
+  local d0=ride.prevCam[9]
+  for j=1,26 do go({RMB=true,scoped=true,Z=i%3~=1},1);envelope();assert(ride.prevCam[9]+.001>=d0) end
+  assert(ride.prevCam[9]>3.64 and ride.marker and ride.gun)
+  local sent,obj=fixture.direct,ride.obj
+  for j=1,12 do
+   go({RMB=true,LMB=j>=4 and j<=8,Z=i%3~=1},1);hud();envelope()
+   assert(ride.obj==obj and attached and ride.marker and fixture.dot)
+  end
+  assert(fixture.direct==sent+1 and not ride.requestShot)
+  print('PASS direct shot in wide view, wheel retained',f.id)
+  for _,a in {-1,1} do for _,b in {-1,1} do
+   for j=1,32 do go({RMB=true,RX=a,RY=b,scoped=true,Z=i%3~=1},1);envelope() end
+   assert(math.abs(ride.viewYaw)>ARC-.001 and math.abs(camTest.pitch)>VERTICAL-.001)
+  end end
+  for j=1,32 do go({},1);envelope() end
+  assert(math.abs(ride.prevCam[9]-d0)<.001);leave()
+ end
+ print('PASS wheel, feet and head framing through shoulder/close transitions',frames,highest,lowest)
+ selected=prev;scene.armed=nil
+end
 mounted();go({Z=true},65);go({Z=true,RMB=true,scoped=true},18);assert(fixture.batch);unload('reload');assert(not fixture.batch and not fixture.owned and not fixture.alt and not rider and not attached);print('PASS reload cleans both dictionaries')
 mounted();go({Z=true,RMB=true},15);wall=true;go({Z=true,RMB=true},4);assert(speed==0 and fixture.vx==0 and fixture.vy==0 and ride.safety);wall=false;leave();print('PASS physical braking on both axes')
 busy=100;count=0;go({NUMPAD5=true},1);go({},250);assert(not rider and count==10)
