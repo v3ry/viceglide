@@ -6,13 +6,15 @@ Mod solo en Luau pour **VISE 1.2.0** et le mode histoire de GTA VI `1.0.2.1`. La
 
 *Rendu Blender. Les matériaux changent dans le jeu.*
 
-## Version 0.9.3
+## Version 0.9.4
 
-- **Caméra** : sur la 0.9.2, les angles commandés et affichés coïncidaient, mais aucun mouvement ne remontait pendant l’essai. Le module indépendant `mr01-look.asi` lit les déplacements relatifs DirectInput de la souris en mode non exclusif et le stick droit XInput quand la MR01 lui demande des axes et que le jeu est au premier plan. Pas de modification du noyau, de déplacement du curseur ou d’enregistrement des clics. Les entrées VISE et les axes du jeu restent disponibles en secours.
+**Migration depuis la 0.9.3 : fermer le jeu et déplacer `plugins/mr01-look.asi` hors du dossier du jeu.** Remplacer le script seul ne décharge pas un module déjà chargé. Avec la 0.9.3, DirectInput pouvait prendre les mouvements de la souris à la place du jeu, même après la descente.
+
+- **Caméra** : aucun module souris ni interception des commandes de regard. La MR01 utilise le pavé, les axes VISE et ceux du jeu. Si ces derniers restent nuls, elle lit les variations de la caméra de jeu seulement quand la vue MR01 est active. La souris sur la roue dépend donc des données fournies par le jeu. Le pavé reste indépendant de cette lecture.
 - **Cadrage** : ±45° par rapport à la roue et ±15° par rapport à l’horizon, avec ou sans visée. Le pavé 7/9 et +/− permet aussi de vérifier la rotation si un périphérique ne répond pas. Le téléphone et la sélection d’armes gardent leurs commandes.
 - **Tir maintenu** : viser puis maintenir le tir. Sur les modèles automatiques reconnus, chaque nouvelle demande attend une baisse du chargeur, la fin du tir natif et la cadence de l’arme si elle est disponible. Les armes non reconnues, semi-automatiques et à rafale limitée conservent une demande par pression. Le jeu reste seul responsable des projectiles et des munitions. La pose 079 et le bras droit ne changent pas.
 - **Recharge** : en fin de chargeur, la rafale peut reprendre sur la même arme si les deux commandes sont restées enfoncées et si le remplissage est confirmé. Relâcher, changer d’arme ou ouvrir le téléphone interrompt le maintien. Pas de tir différé après relâchement.
-- **Contrôle en jeu** : rechercher `MR01 look 0.9.3`, `camera mouvement`, `secteur : rendu` et `commande` dans `vise.log`. Comparer `arme : … mode=auto`, `maintien : demandes=… baisses=…` et les bilans du chargeur. Les tests hors jeu ne confirment ni les entrées physiques en jeu ni la cadence réelle.
+- **Contrôle en jeu** : vérifier la souris à pied, monter avec `5`, regarder dans les deux directions, redescendre et vérifier la souris à pied une seconde fois. Dans `vise.log`, rechercher `MR01: 0.9.4`, `camera mouvement`, `secteur : rendu` et `commande`. Pour les armes, comparer `arme : … mode=auto`, `maintien : demandes=… baisses=…` et les bilans du chargeur. Les tests hors jeu ne confirment ni les entrées physiques ni la cadence réelle.
 
 La référence [v0.8.9](https://github.com/v3ry/monoroue-leonida/tree/v0.8.9) garde le tir au pistolet validé en jeu, la posture 079 et le bras droit. Ces versions utilisent les mêmes ressources. Pour revenir à cette version, seul le script change.
 
@@ -22,7 +24,7 @@ La référence [v0.8.9](https://github.com/v3ry/monoroue-leonida/tree/v0.8.9) ga
 |---|---|---|
 | Monter ou descendre | 5 du pavé numérique | L3 / LS + croix directionnelle gauche |
 | Avancer, freiner, tourner | ZQSD ou WASD, ou pavé 8 / 2 / 4 / 6 | Stick gauche |
-| Orienter la caméra | Souris ou pavé 7/9 (gauche/droite) et +/− (haut/bas) | Stick droit |
+| Orienter la caméra | Souris selon le jeu, ou pavé 7/9 (gauche/droite) et +/− (haut/bas) | Stick droit |
 | Vue large / proche | 0 du pavé numérique | — |
 | Roue des armes | Tab | L1 / LB |
 | Viser | Clic droit + souris | L2 / LT + stick droit |
@@ -33,13 +35,7 @@ Activer Verr Num pour le pavé. Pour tester le tir continu, prendre par exemple 
 
 ## Installation
 
-**Mise à jour et module caméra** : fermer le jeu. Sauvegarder l’ancien script hors de `scripts/`, puis y copier `scripts/monoroue.luau`. Pour utiliser le module, depuis une invite de développement MSVC x64 (Windows SDK installé), exécuter dans `input/` :
-
-```bat
-build.cmd "C:\chemin\vers\VISE-1.2.0\sdk\include"
-```
-
-La compilation lance un test isolé de chargement, de l’API VISE et du périphérique DirectInput. Copier uniquement `mr01-look.asi` dans `plugins/`, puis lancer le jeu. Le pavé et les axes de secours restent utilisables sans le module. Pour le retirer, supprimer uniquement `plugins/mr01-look.asi` jeu fermé. Ne pas remplacer `vise_core.dll`, les autres plugins, les scripts voisins ou les sauvegardes. Vérifier la version `MR01:` dans `vise.log`.
+**Mise à jour** : jeu fermé, mettre de côté l’ancien script hors de `scripts/`, puis le remplacer par `scripts/monoroue.luau`. Retirer l’ancien `mr01-look.asi` comme indiqué ci-dessus. Ne pas remplacer `vise_core.dll` ni les autres plugins. Relancer le jeu normalement, puis vérifier la version dans `vise.log`.
 
 **Installation initiale** : jeu fermé, VISE 1.2.0 avec VFS, Luau et `scripts/lib/body_prop.luau` du SDK. Ce dépôt fournit le modèle source et les poses originales ; il ne contient ni le jeu, ni les fichiers donneurs, ni les binaires de VISE.
 

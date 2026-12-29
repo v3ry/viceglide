@@ -1,4 +1,4 @@
--- MR01 0.9.3 | VISE 1.2.0 | story mode only
+-- MR01 0.9.4 | VISE 1.2.0 | story mode only
 -- ZQSD/WASD / LX,LY : conduite | Tab/L1, RMB/L2, LMB/R2, R/Cercle | Numpad 5 : monter / descendre | 8 : accelerer | 2 : freiner | 4 / 6 : tourner | 0 : vue
 local Body = require("body_prop")
 local function log(m) vise.log('MR01: '..m) end
@@ -133,25 +133,8 @@ local FAR,PITCH=3.65,-math.atan(.11)
 local function deltaAngle(x) return math.atan2(math.sin(x),math.cos(x)) end
 local ARC,TILT=math.pi/4,math.rad(32)
 local lookX,lookY=vise.joaat('INPUT_LOOK_LR'),vise.joaat('INPUT_LOOK_UD')
--- 093: the game can give the scripted camera *no* INPUT_LOOK events.
--- Poll an optional VISE DirectInput/XInput adapter only during active free look.
--- Treat mouse counts as displacement, never as a per-second stick value.
+-- 094: the runner owns raw input. No camera device, event bus or LOOK lock.
 local VERTICAL=math.rad(15)
-local axes=vise.events
-if axes and axes.on and axes.emit then
- local ok=pcall(axes.on,'mr01.look.axes',function(a)
-  local r=ride
-  if not r or not r.pollLook or type(a)~='table' then return end
-  local x,y,rx,ry=a.x,a.y,a.rx,a.ry
-  if type(x)~='number' or type(y)~='number' or type(rx)~='number' or type(ry)~='number' then return end
-  if not (math.abs(x)<=2048 and math.abs(y)<=2048 and math.abs(rx)<=1000 and math.abs(ry)<=1000) then return end
-  r.axes={x,y,rx*.001,ry*.001,r.time}
-  if r.devices~=a.devices then
-   r.devices=a.devices;log('camera DirectInput/XInput : peripheriques='..tostring(a.devices))
-  end
- end)
- if not ok then axes=nil end
-else axes=nil end
 local function lookAxis(id)
  local ok,v=pcall(call,'PAD::GET_CONTROL_UNBOUND_NORMAL','i32,u32->f32',0,id)
  if ok and type(v)=='number' and math.abs(v)>.0001 then return math.clamp(v,-1,1) end
@@ -160,29 +143,34 @@ local function lookAxis(id)
  local read,value=pcall(call,'PAD::GET_CONTROL_NORMAL','i32,u32->f32',0,id)
  return if read and type(value)=='number' and math.abs(value)>.0001 then math.clamp(value,-1,1) else 0
 end
-local function lookPair(r)
- local a=r.axes;r.axes=nil
+local function lookPair()
  local x=(if key('NUMPAD9') then 1 else 0)-(if key('NUMPAD7') then 1 else 0)
  local y=(if key('ADD') then 1 else 0)-(if key('SUBTRACT') then 1 else 0)
  if x~=0 or y~=0 then return x,y,'pave' end
- if a and r.time-a[5]<=.09 then
-  if a[1]~=0 or a[2]~=0 then
-   r.mouseUntil=r.time+.055
-   return a[1],-a[2],'souris-DI'
-  end
-  if a[3]^2+a[4]^2>.04 then
-   local scale=math.sqrt(a[3]^2+a[4]^2)
-   local rate=math.min(1,(scale-.2)/.8)/scale
-   return a[3]*rate,a[4]*rate,'stick-XI'
-  end
- end
- if r.time<(r.mouseUntil or 0) then return 0,0,'-' end
  local rx,ry=0,0
  if input.pad_axis then rx=input.pad_axis('RX') or 0;ry=input.pad_axis('RY') or 0 end
  if rx==rx and ry==ry and rx*rx+ry*ry>.0036 then
   return math.clamp(rx,-1,1),math.clamp(ry,-1,1),'stick'
  end
  return lookAxis(lookX),-lookAxis(lookY),'jeu'
+end
+-- Fallback for runners applying mouse motion to gameplay rotation instead
+-- of PAD axes. Never feed the rendered script camera back into itself.
+-- The pinned trainer uses radians and rotation order 2 on this build.
+local function gameLook(r,aimed)
+ local prev=r.gameLook;r.gameLook=nil
+ local ok,p,_,y=pcall(call,'CAMERA::GET_GAMEPLAY_CAM_ROT','i32->v3',2)
+ if not ok or type(p)~='number' or type(y)~='number' or not (math.abs(p)<=1.58 and math.abs(y)<=6.29) then return 0,0 end
+ if r.yaw and r.tilt and math.abs(deltaAngle(y-r.yaw))<.0005 and math.abs(p-r.tilt)<.0005 then return 0,0 end
+ r.gameLook={y,p,r.h,aimed,r.time}
+ if not prev or prev[4]~=aimed or r.time-prev[5]>.09 then return 0,0 end
+ local dx,dy=deltaAngle(y-prev[1]),p-prev[2]
+ -- Ignore camera switches and heading changes driven by steering rather
+ -- than look. Never convert time spent in a menu to a camera movement.
+ if math.abs(dx)>.40 or math.abs(dy)>.31 then return 0,0 end
+ if math.abs(dx)<.0001 or math.abs(deltaAngle(r.h-prev[3]))>.0001 then dx=0 end
+ if math.abs(dy)<.0001 then dy=0 end
+ return -dx,dy
 end
 local function trackLook(r,dt)
  local locked=r.lastWheel or r.time<(r.wheelGrace or 0) or
@@ -194,15 +182,12 @@ local function trackLook(r,dt)
   r.sightYaw=0;r.lookPitch=PITCH;r.viewYaw=0;r.viewPitch=PITCH
  end
  local side,up,source=0,0,'-'
- if not locked and r.render and r.camGood~=false then
-  r.pollLook=true
-  if axes and not pcall(axes.emit,'mr01.look.poll',true) then axes=nil end
-  side,up,source=lookPair(r)
-  -- Only suppress the underlying gameplay orbit after sampling. The phone
-  -- and weapon wheel keep both axes, including the wheel closing grace time.
-  call('PAD::DISABLE_CONTROL_ACTION','i32,u32,b->',0,lookX,true)
-  call('PAD::DISABLE_CONTROL_ACTION','i32,u32,b->',0,lookY,true)
- else r.pollLook=false;r.axes=nil;r.mouseUntil=nil end
+ if not locked and r.render and r.camGood~=false and r.cam and call('CAMERA::IS_CAM_RENDERING','i32->b',r.cam) then
+  side,up,source=lookPair()
+  if side==0 and up==0 then
+   side,up=gameLook(r,aimed);source='rotation-jeu'
+  else r.gameLook=nil end
+ else r.gameLook=nil end
  if side~=0 or up~=0 then
   if r.lookSource~=source and r.time>=(r.lookLog or 0) then
    log('camera mouvement : '..source);r.lookLog=r.time+1
@@ -215,10 +200,7 @@ local function trackLook(r,dt)
  if up~=0 then r.pitchChosen=true end
  local turn=if aimed then 2.85 else 3.12
  local dx,dy=side*turn*dt,up*(if aimed then 2.07 else 1.72)*dt
- if source=='souris-DI' then
-  local gain=if aimed then .0013 else .0018
-  dx=math.clamp(side*gain,-.38,.38);dy=math.clamp(up*gain,-.30,.30)
- end
+ if source=='rotation-jeu' then dx=side;dy=up end
  r.sightYaw=math.clamp(r.sightYaw-dx,-ARC,ARC)
  if aimed then
   -- The wrist and reticle retain their wider travel. Anchor the first
@@ -256,7 +238,7 @@ local function releaseCam(r)
   pcall(call,'CAMERA::SET_CAM_ACTIVE','i32,b->',id,false)
   pcall(call,'CAMERA::DESTROY_CAM','i32,b->',id,false)
  end
- r.pollLook=false;r.axes=nil;r.cam=nil;r.render=nil;r.prevCam=nil;r.camGood=nil;r.fov=nil;r.missed=0;r.audit=0
+ r.gameLook=nil;r.cam=nil;r.render=nil;r.prevCam=nil;r.camGood=nil;r.fov=nil;r.missed=0;r.audit=0
 end
 local function engage(r)
  call('CAMERA::SET_CAM_ACTIVE','i32,b->',r.cam,true)
@@ -1157,7 +1139,7 @@ local function tick()
   local kind=input.pad_type and input.pad_type() or 'none'
   local sony=kind=='dualsense' or kind=='dualshock'
   log('pad '..kind..' / '..(input.pad_backend and input.pad_backend() or '?'))
-  tell(if pad('LS') or kind~='none' then (if sony then 'Stick G conduite, D camera | L1 armes | L2/R2 viser/tirer | L3 + gauche : descendre' else 'Stick G conduite, D camera | LB armes | LT/RT viser/tirer | LS + gauche : descendre') else 'ZQSD / WASD ou pave | Tab armes | souris camera/viser/tirer | 5 descendre')
+  tell(if pad('LS') or kind~='none' then (if sony then 'Stick G conduite, D camera | L1 armes | L2/R2 viser/tirer | L3 + gauche : descendre' else 'Stick G conduite, D camera | LB armes | LT/RT viser/tirer | LS + gauche : descendre') else 'ZQSD / WASD ou pave | Tab armes | 7/9 +/- camera | souris viser/tirer | 5 descendre')
  end
  local gas,brake,steer,power=driveInput(r)
  local want,wheel=weaponInput(p,r,actual)
@@ -1242,4 +1224,4 @@ local function tick()
 end
 vise.on_tick(function() local ok,e=pcall(tick);if not ok then pcall(stop,tostring(e)) end end)
 vise.on_unload(stop)
-log('0.9.3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | DirectInput/XInput + pave 7/9 +/- | camera 90 H x 30 V | tir auto')
+log('0.9.4 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')

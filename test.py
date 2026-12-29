@@ -63,12 +63,9 @@ local gear=string.rep('g',16);local weapon=string.rep('w',16);local crate=string
 fixture.enabled={};fixture.writes=0;fixture.fires=0;fixture.vx=0;fixture.vy=0;fixture.motion=0;fixture.ik=1;fixture.detaches=0
 local hud
 fixture.direct=0;fixture.reloads=0;fixture.refills=0;fixture.lookBlocks=0
-local vise={events={on=function(name,cb) assert(name=='mr01.look.axes');fixture.axes=cb;return 1 end,
- emit=function(name,payload)
-  assert(name=='mr01.look.poll' and payload==true)
-  if k.axesPacket then fixture.axes(k.axesPacket) end
-  return true
- end},weapon={tuning={get_field=function(key,field)
+fixture.lookReads=0;fixture.bus=0
+local function noCameraBus() fixture.bus+=1;error('unexpected camera event') end
+local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=function(key,field)
   assert(key==fixture.spec and field=='time_between_shots')
   if fixture.interval then return {value=fixture.interval} end
  end}},gameui={phone={is_open=function() return k.phone end}},ui={on_hud=function(fn) hud=fn end,viewport_size=function() return 1920,1080 end,draw_line=function(s,t) fixture.dot={s,t} end},joaat=function(n) return table.find(ids,n) or n end,anim={
@@ -177,6 +174,12 @@ local vise={events={on=function(name,cb) assert(name=='mr01.look.axes');fixture.
  elseif n=='ENTITY::IS_ENTITY_ATTACHED' then return attached
  elseif n=='PED::SET_PED_MAX_MOVE_BLEND_RATIO' then locked=true
  elseif n=='PED::_CLEAR_PED_MAX_MOVE_BLEND_RATIO' then locked=false
+ elseif n=='CAMERA::GET_GAMEPLAY_CAM_ROT' then
+  fixture.lookReads+=1
+  if s~='i32->v3' or p~=2 or not render or k.phone or k.TAB or k.LB then fixture.invalidRead=string.format('render %s s %s p %s phone %s tab %s LB %s',tostring(render),tostring(s),tostring(p),tostring(k.phone),tostring(k.TAB),tostring(k.LB)) end
+  if k.mirror then return camTest.pitch or 0,0,camTest.yaw or 0 end
+  if k.missingRot then error('unavailable') end
+  return k.nativePitch or 0,0,k.nativeYaw or 0
  elseif n=='CAMERA::IS_GAMEPLAY_CAM_RENDERING' then return not render and not camTest.other
  elseif n=='CAMERA::GET_GAMEPLAY_CAM_RELATIVE_PITCH' then return pitch
  elseif n=='CAMERA::GET_GAMEPLAY_CAM_RELATIVE_HEADING' then return 0
@@ -354,29 +357,41 @@ end
 local function leave()
  go({NUMPAD5=true},1);go({},2);assert(not rider and not attached and not fixture.owned and not fixture.alt and not fixture.batch and not render and not locked)
 end
--- 093: packets from the optional adapter via real script callback interface.
+-- 094: pure Luau, no device ownership or disabling the native LOOK actions.
 do
- local function packet(x,y,rx,ry) return {x=x,y=y,rx=rx or 0,ry=ry or 0,devices=3} end
  for _,dt in ipairs({10,25,50}) do
-  mounted();fixture.dt=dt;go({axesPacket=packet(100,-60)},1);go({},60)
-  assert(ride.lookSource=='souris-DI' and math.abs(ride.viewYaw+.18)<.001 and math.abs(ride.viewPitch-PITCH-.108)<.001)
-  go({axesPacket=packet(0,0),RMB=true},6);local yaw=ride.sightYaw
-  go({RMB=true,axesPacket=packet(-80,15)},1);assert(math.abs(ride.sightYaw-yaw-.104)<.00001)
-  go({phone=true,axesPacket=packet(88,80)},5);go({TAB=true,axesPacket=packet(70,80)},2);go({},33)
-  assert(math.abs(ride.sightYaw-yaw-.104)<.00001)
-  go({axesPacket=packet(0/0,19)},1);go({axesPacket=packet(2049,10)},1);assert(math.abs(ride.sightYaw-yaw-.104)<.00001)
-  fixture.dt=nil;leave();print('PASS DirectInput mouse per packet without drift, opt out and invalid packets',dt)
+  mounted();fixture.dt=dt;local k1={nativeYaw=-.18,nativePitch=.108};go(k1,61)
+  assert(ride.lookSource=='rotation-jeu' and math.abs(ride.viewYaw+.18)<.001 and math.abs(ride.viewPitch-PITCH-.108)<.001)
+  k1.RMB=true;go(k1,6);local yaw=ride.sightYaw
+  k1.nativeYaw+=.104;k1.nativePitch-=.015;go(k1,1);assert(math.abs(ride.sightYaw-yaw-.104)<.00001)
+  local reads=fixture.lookReads;go({phone=true,nativeYaw=.47},5);go({TAB=true,nativeYaw=.66},2);assert(fixture.lookReads==reads)
+  go({nativeYaw=.72},33);assert(math.abs(ride.sightYaw-yaw-.104)<.00001)
+  go({nativeYaw=0/0},1);go({nativeYaw=1},1);go({nativeYaw=-1},1);go({missingRot=true},3)
+  assert(math.abs(ride.sightYaw-yaw-.104)<.00001 and render and fixture.lookBlocks==0)
+  fixture.dt=nil;leave();print('PASS passive rotation: no drift, menus ignored, invalid/jump discarded',dt)
+ end
+ mounted();go({nativeYaw=math.pi-.04},2);local y0=ride.sightYaw
+ go({nativeYaw=-math.pi+.04},4);assert(math.abs(ride.sightYaw-y0-.08)<.0001)
+ go({nativeYaw=.1,RX=1},2);y0=ride.sightYaw;go({nativeYaw=.3},3);assert(ride.sightYaw==y0)
+ go({mirror=true},18);assert(ride.sightYaw==y0);leave();print('PASS wrap, no double count or scripted camera feedback')
+ for i=1,3 do
+  mounted();go({nativeYaw=.22,RMB=true},4);go({RMB=true,nativeYaw=.25},4);leave()
+  local reads=fixture.lookReads;local count=camTest.creates
+  go({RMB=true,LMB=true,INPUT_LOOK_LR=1,nativeYaw=-.4},9);go({nativeYaw=.5,NUMPAD7=true},6);go({},3)
+  assert(not render and not ride and not rider and reads==fixture.lookReads and count==camTest.creates)
+  assert(fixture.bus==0 and fixture.lookBlocks==0 and not fixture.invalidRead,fixture.invalidRead or 'bus/lock')
+  print('PASS no mouse bus, LOOK lock or camera read on foot after dismount',i)
  end
  for _,src in ipairs({'pad','keys','group0'}) do
   mounted();go({Z=true},70);local start=ride.h
   for _,side in ipairs({1,-1}) do
    local k2={Z=true}
    if src=='keys' then k2.NUMPAD7=side>0;k2.NUMPAD9=side<0;k2.ADD=side>0;k2.SUBTRACT=side<0
-   elseif src=='pad' then k2.axesPacket=packet(0,0,-1000*side,1000*side)
+   elseif src=='pad' then k2.RX=-side;k2.RY=side
    else k2.group0_INPUT_LOOK_LR=-side;k2.group0_INPUT_LOOK_UD=-side end
    go(k2,26);assert(math.abs(ride.viewYaw-side*ARC)<.001 and math.abs(ride.viewPitch-side*VERTICAL)<.001 and ride.h==start)
   end
-  assert(ride.actual>2.6);leave();print('PASS XInput stick, numpad or group zero at speed: both axes',src)
+  assert(ride.actual>2.6);leave();print('PASS VISE stick, numpad or group zero at speed: both axes',src)
  end
  local function setup(key,n,dt)
   mounted();fixture.dt=dt or 20;fixture.spec=key;fixture.spend=true;fixture.rounds=n;fixture.timeline={}
@@ -599,7 +614,7 @@ for _,interval in ipairs({16,22,33,50}) do
   go({INPUT_LOOK_LR=sign,RMB=true},1);assert(((camTest.yaw-h)-prev)*sign<0)
  end
  camTest.readYaw=nil;local calls=fixture.lookBlocks;go({LT=true,scoped=true,RX=.6},5)
- assert(fixture.lookBlocks>calls and ride.sightYaw and render and ride.camGood);calls=fixture.lookBlocks
+ assert(fixture.lookBlocks==0 and calls==0 and ride.sightYaw and render and ride.camGood);calls=fixture.lookBlocks
  go({TAB=true},5);assert(fixture.lookBlocks==calls);fixture.dt=nil;leave();print('PASS stable both edges with alternating rendered error, immediate reversal, locked even on scope and TAB',interval)
 end
 -- Replay the observed condition: RMB, ready=true, air=false, scoped=false,
@@ -736,6 +751,8 @@ mounted();go({Z=true},65);go({Z=true,RMB=true,scoped=true},18);assert(fixture.ba
 mounted();go({Z=true,RMB=true},15);wall=true;go({Z=true,RMB=true},4);assert(speed==0 and fixture.vx==0 and fixture.vy==0 and ride.safety);wall=false;leave();print('PASS physical braking on both axes')
 busy=100;count=0;go({NUMPAD5=true},1);go({},250);assert(not rider and count==10)
 print('PASS numpad, mount direction, steering, braking, obstacle, cleanup, timeout, retries')
+assert(fixture.lookBlocks==0 and fixture.bus==0 and not fixture.invalidRead,fixture.invalidRead or 'camera ownership')
+print('PASS whole suite without taking LOOK controls or opening the input bridge')
 """
 script=(Path(__file__).resolve().parent/'scripts/monoroue.luau').read_text(encoding='utf-8')
 with NamedTemporaryFile(mode='w',suffix='.luau',delete=False) as f:
