@@ -115,12 +115,13 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
   if n=='ENTITY::IS_ENTITY_ATTACHED' then return scene.linked or false end
   if n=='ENTITY::IS_ENTITY_DEAD' then return scene.dead or false end
   if n=='PED::_REQUEST_RAGDOLL_FOR_PED' then
-   assert(p==passer and s=='h,buf->b' and buffer.len(a)>=16 and buffer.readu32(a,0)==0xE7A8CDF1)
+   assert(p==passer and s=='h,buf->b' and buffer.len(a)==128 and buffer.readu32(a,0)==0x4349E22B)
    local lo,hi=buffer.readi32(a,4),buffer.readi32(a,8)
    assert(lo>=290 and lo<=740 and hi>=700 and hi<=1450 and lo<hi and buffer.readi32(a,12)==0)
    assert(not protected and not (scene.seated or scene.dead or scene.linked or scene.otherPlayer or scene.animal or scene.hidden))
    scene.trips=(scene.trips or 0)+1
    if scene.tripError then error('unavailable') end
+   if scene.immediate then scene.loose=true end
    return not scene.denied
   end
   if n=='PED::IS_PED_RAGDOLL' then assert(s=='h->b' and p==passer);return scene.loose or false end
@@ -137,7 +138,7 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
   if n=='PHYSICS::ACTIVATE_PHYSICS' then assert(s=='h->' and p==car);scene.wake=p;return end
   if n=='ENTITY::SET_ENTITY_VELOCITY' then
    assert(s=='h,v3->' and scene.target and scene.target.q==p and not protected and not scene.seated and not scene.dead)
-   assert(scene.thrust and (p~=car or scene.wake==p));scene.kicks=(scene.kicks or 0)+1
+   assert((p==car and scene.thrust and scene.wake==p) or (p==passer and scene.loose));scene.kicks=(scene.kicks or 0)+1
    scene.launch={x=a,y=b,z=z};if scene.accept then scene.live=scene.launch end;return
   end
   if n=='ENTITY::APPLY_FORCE_TO_ENTITY' then
@@ -145,10 +146,7 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
    local ox,oy,oz,bone,localDir,scale,byMass,audio,timeScale=...
    assert(ox==0 and oy==0 and oz==0 and bone==0 and not localDir and scale and byMass and not audio and timeScale)
    if scene.refuse then error('unavailable') end
-   if p==passer and out==6 then
-    assert(not protected and not (scene.seated or scene.dead or scene.linked or scene.otherPlayer or scene.hidden or scene.loose))
-    assert(math.abs(b*b+z*z-16)<.001);scene.rescues=(scene.rescues or 0)+1;return
-   end
+   assert(p~=passer or scene.loose,'unsafe impulse on upright pedestrian')
    scene.thrust={q=p,x=b,y=z,z=out};impacts+=1;return
   end
  end
@@ -267,14 +265,14 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
  elseif n=='ENTITY::ATTACH_ENTITY_TO_ENTITY' then assert(p==player and a==77 and b==-1);attached=true
   fixture.ox=z;fixture.oy=out;fixture.z=select(1,...);fixture.count=(fixture.count or 0)+1
  elseif n=='ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY' then if p==player then return attached end;return p==gear and a==player and scene.gear==true
- elseif n=='ENTITY::GET_ENTITY_MODEL' then return '0x000000000000002A'
+ elseif n=='ENTITY::GET_ENTITY_MODEL' then return if scene.reuse and p==car then '0x000000000000002B' else '0x000000000000002A'
  elseif n=='ENTITY::DETACH_ENTITY' then assert(p==player);fixture.detaches+=1;attached=false;fixture.px,fixture.py=x,y;fixture.vx,fixture.vy=0,0
  elseif n=='MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD' then
   if fixture.map then
    local g,d=fixture.map(a)
    if not g or g>b+.001 then return false end
    buffer.writef32(z,0,g);local scale=1/math.sqrt(d*d+1)
-   buffer.writef32(out,4,-d*scale);buffer.writef32(out,8,scale);return true
+   buffer.writef32(out,4,-d*scale);buffer.writef32(out,8,fixture.facet or scale);return true
   end
   if fixture.floorTests then fixture.floorTests+=1;if fixture.floorTests==fixture.hole then return false end end
   return true
@@ -282,6 +280,18 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
  elseif n=='WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX' then return if scene.armed then weapon else string.rep(string.char(0),16)
  elseif n=='SHAPETEST::START_SHAPE_TEST_CAPSULE' then
   local _,radius,mask,ignore,options=...
+  if radius==.24 then
+   assert(mask==31 and ignore==player and options==7 and s=='v3,v3,f32,i32,h,i32->i32')
+   if fixture.lookMode=='fault' then error('optional test') end
+   if fixture.lookMode=='invalid' then return 0 end
+   fixture.futureHit=fixture.stopY and fixture.stopY>=a and fixture.stopY<=out and {p,fixture.stopY}
+   return 10
+  end
+  if mask==2 then
+   assert(ignore==player and options==7 and radius==.39 and s=='v3,v3,f32,i32,h,i32->i32')
+   scene.backupProbes=(scene.backupProbes or 0)+1
+   return if scene.noTraffic then -1 else 9
+  end
   assert(s=='v3,v3,f32,i32,h,i32->i32' and radius==.32 and mask==31 and (ignore==player or ignore==weapon or ignore==gear) and options==7)
   if fixture.map then
    -- Distance to the slope along the actual pitched capsule; preserve launch
@@ -301,16 +311,37 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
   if ignore==gear then return if b<1 then 5 else 6 end
   if b>1 then scene.front=math.min(math.sqrt((p-x)^2+(a-y)^2),math.sqrt((z-x)^2+(out-y)^2))-radius end
   if scene.noProbe then return 0 end
+  if fixture.lookMode=='wall' then fixture.wallEnd=out end
   return if b<1 then 2 else 3
  elseif n=='SHAPETEST::GET_SHAPE_TEST_RESULT' then
-  if p==1 then
+  if p==10 then
+   local m=fixture.lookMode
+   if m=='pending' then return 1 end
+   if fixture.futureHit then
+    buffer.writei32(a,0,1);buffer.writef32(b,0,fixture.futureHit[1]+(if m=='edge' then .7 else 0));buffer.writef32(b,4,fixture.futureHit[2])
+    if m=='ped' then buffer.writestring(out,0,passer) end
+    if m=='bank' then buffer.writef32(z,8,.95) else buffer.writef32(z,4,-1) end
+   end
+  elseif p==9 then
+   if scene.trafficWait then return 1 end
+   if scene.backupHit then
+    buffer.writei32(a,0,1);buffer.writestring(out,0,car)
+    buffer.writef32(b,0,scene.target.x);buffer.writef32(b,4,scene.target.y);buffer.writef32(b,8,.79)
+   end
+  elseif p==1 then
    if camTest.near then buffer.writei32(a,0,1);buffer.writef32(b,0,x);buffer.writef32(b,4,y-(camTest.depth or .6)) end
   else
    if scene.pending and p==3 then return 1 end
    if scene.bad then return 0 end
-   if fixture.results and fixture.results[p] then
+   if fixture.lookMode=='wall' and fixture.stopY and fixture.wallEnd and fixture.stopY<=fixture.wallEnd+.32 then
+    buffer.writei32(a,0,1);buffer.writef32(b,0,x);buffer.writef32(b,4,fixture.stopY);buffer.writef32(b,8,.85);buffer.writef32(z,4,-1)
+   elseif fixture.ambiguous and not (wall and p==3) then
+    buffer.writei32(a,0,1);buffer.writef32(b,0,x);buffer.writef32(b,4,y+.42);buffer.writef32(b,8,.45);buffer.writef32(z,8,.99)
+   elseif fixture.downward and p~=4 and p~=6 then
+    buffer.writei32(a,0,1);buffer.writef32(b,0,x);buffer.writef32(b,4,y+.7);buffer.writef32(b,8,(fixture.placedZ or 0)+.71);buffer.writef32(z,8,-.96)
+   elseif fixture.results and fixture.results[p] then
     local e=fixture.results[p];fixture.results[p]=nil;fixture.banks+=1
-    buffer.writei32(a,0,1);buffer.writef32(b,0,e[1]);buffer.writef32(b,4,e[2]);buffer.writef32(b,8,e[3]);local f=1/math.sqrt(1+e[4]^2)
+    buffer.writei32(a,0,1);buffer.writef32(b,0,e[1]);buffer.writef32(b,4,e[2]);buffer.writef32(b,8,e[3]+(fixture.offFace or 0));local f=1/math.sqrt(1+e[4]^2)
     if not fixture.stone then buffer.writef32(z,4,-e[4]*f);buffer.writef32(z,8,f) end
    elseif scene.target and not scene.noEcho and (p==2 or p==3 and scene.both) then
     local e=scene.target
@@ -499,6 +530,29 @@ do
  local function fast()
   selected=#fleet;mounted();go({Z=true},220);assert(ride.kmh==108 and ride.trip>100)
  end
+ local saveAdv=h;h=0
+ for _,dt in ipairs({16,33,50,80}) do
+  fast();fixture.dt=dt;fixture.stopY=y+45;fixture.lookMode='wall';local last=speed;local brakeSteps=0
+  for j=1,math.ceil(5500/dt) do
+   go({Z=true},1);assert(ride and y<fixture.stopY-.50,'wall at '..dt)
+   if ride.safety then break end
+   assert(last-speed<=21*dt/1000+.001,'jerk '..dt)
+   if speed<last-.01 then brakeSteps+=1 end
+   last=speed
+  end
+  assert(ride.safety and speed==0 and last<9 and brakeSteps>=9,'late '..dt..' last='..last..' decel='..brakeSteps..' gap='..(fixture.stopY-y))
+  fixture.stopY=nil;fixture.wallEnd=nil;fixture.lookMode=nil;fixture.dt=nil;leave();print('PASS 0910 progressive wall braking',dt,last,brakeSteps)
+ end
+ for _,why in ipairs({'bank','ped','edge','invalid','pending','fault','reopen'}) do
+  fast();local saved=y;fixture.dt=33;fixture.stopY=y+27;fixture.lookMode=why
+  go({Z=true},7);assert(y>saved and not ride.safety)
+  if why=='reopen' then
+   assert(speed<29);fixture.stopY=nil;go({Z=true},45);assert(speed==30 and not ride.safety)
+  else assert(speed==30,why) end
+  assert((not not ride.warningOff)==(why=='fault'))
+  fixture.stopY=nil;fixture.lookMode=nil;fixture.dt=nil;leave();print('PASS 0910 no advisory lock',why)
+ end
+ h=saveAdv
  fast()
  for n=1,360 do
   fixture.dt=({8,13,16,75,8,50,33,12,10,20,65})[n%11+1]
@@ -601,7 +655,7 @@ do
  for _,e in ipairs({passer,car}) do
   for _,angle in ipairs({0,math.pi*.5,-1.23}) do
    h=angle;mounted();go({Z=true},54);local v=speed;local i=impacts;local w=scene.writes
-   target(e,.61,.18);scene.both=true;go({Z=true},1)
+   scene.loose=e==passer;target(e,.61,.18);scene.both=true;go({Z=true},1)
    assert(ride and not ride.safety and speed>0 and speed<v and impacts==i+1 and scene.thrust and scene.thrust.q==e)
    local force=scene.thrust;local along=-force.x*math.sin(h)+force.y*math.cos(h)
    assert(along>1 and along<=10.5 and force.x*math.cos(h)+force.y*math.sin(h)>0)
@@ -615,7 +669,7 @@ do
  h=0
  for _,fault in ipairs({'linked','dead','stale','otherPlayer','animal','seated','hidden','mission','real','bad','pending','refuse','gone','noProbe'}) do
   mounted();go({Z=true},32);local i=impacts;local oldY=y
-  target(if fault=='gone' or fault=='stale' then car else passer,.60,.09);protected=fault=='mission';scene[fault]=true
+  scene.loose=fault=='refuse';target(if fault=='gone' or fault=='stale' then car else passer,.60,.09);protected=fault=='mission';scene[fault]=true
   go({Z=true},2);assert(ride and y==oldY and impacts==i and not scene.thrust,fault)
   if fault~='pending' then assert(ride.safety and speed==0,fault) end
   scene[fault]=nil;protected=false;scene.target=nil;leave();print('PASS 097 no unsafe push',fault)
@@ -643,10 +697,10 @@ do
  local function wipe()
   scene.target=nil;scene.thrust=nil;scene.flow=nil;scene.noEcho=nil;scene.live=nil;scene.accept=nil;scene.kicks=0
   scene.cross=nil;scene.vertical=nil;scene.wake=nil;scene.launch=nil;protected=false
-  fixture.dt=nil;fixture.map=nil;fixture.results=nil;fixture.stone=nil;fixture.placedZ=nil;wall=false
+  scene.loose=nil;fixture.dt=nil;fixture.map=nil;fixture.results=nil;fixture.stone=nil;fixture.placedZ=nil;wall=false
  end
  local function hit(q,flow)
-  scene.kicks=0;scene.flow=flow;scene.target={q=q,x=x,y=y+.61};local before=y
+  scene.loose=q==passer;scene.kicks=0;scene.flow=flow;scene.target={q=q,x=x,y=y+.61};local before=y
   go({Z=true},1);assert(ride and ride.bumper and scene.kicks==1 and scene.launch and not ride.safety)
   scene.noEcho=true;return before
  end
@@ -656,13 +710,13 @@ do
    wipe();mounted();go({Z=true},if q==car then 220 else 62);fixture.dt=dt
    local fast=speed;scene.vertical=-.27;scene.cross=2.2
    local before=hit(q,if q==car then -4.23 else -.92)
-   local v=scene.launch;assert(v.y>fast*.5 and v.x>2 and v.y<=27)
+   local v=scene.launch;assert(v.y>fast*.5 and v.x>2 and v.y<=27,'speed '..fast..' '..v.x..' '..v.y..' dt='..dt)
    if q==car then assert(v.z==-.27 and scene.wake==q and v.y<=18) else assert(v.z>=2 and v.z<=6) end
    -- Enemy controller discards velocity, and all later sweeps miss.
    go({Z=true},math.ceil(440/dt));assert(scene.kicks>=2 and scene.kicks<=6 and scene.launch.y==v.y and y-before<.08 and ride.kmh==0)
    local k0=scene.kicks;go({Z=true},10);assert(scene.kicks==k0 and y-before<.08 and not ride.safety)
-   scene.target.y+=1;go({Z=true},12);assert(y-before>.35 and y-before<=1.071)
-   scene.target.x+=5;go({Z=true},7);assert(y-before>1.10 and not ride.bumper)
+   assert(speed<fast*.30);scene.target.y+=1;go({Z=true},math.ceil(620/dt));assert(y-before>.35 and y-before<=1.071)
+   scene.target.x+=5;go({Z=true},math.ceil(360/dt));assert(y-before>1.10 and not ride.bumper)
    leave();print('PASS 098 launch, missed ray, ignored writes, measured clearance',dt,if q==car then 'car' else 'ped')
   end
   wipe();mounted();go({Z=true},75);scene.accept=true;local before=hit(q,-1.06)
@@ -674,7 +728,7 @@ do
  for _,q in ipairs({passer,car}) do
   for _,gone in ipairs({false,true}) do
    wipe();mounted();go({Z=true},220);fixture.dt=50
-   scene.target={q=q,x=x,y=y+1.62};go({Z=true},1)
+   scene.loose=q==passer;scene.target={q=q,x=x,y=y+1.62};go({Z=true},1)
    assert(ride.nearby and not scene.launch and scene.target.y-y>=.539)
    scene.noEcho=true;if gone then scene.target.x+=1 end
    go({Z=true},1)
@@ -683,8 +737,8 @@ do
    leave();print('PASS 098 last sweep dropout or evasion',q==car,gone)
   end
  end
- wipe();mounted();go({Z=true},62);fixture.dt=33;hit(passer,-.92);go({Z=true},8)
- assert(scene.kicks==5);scene.loose=true;go({Z=true},3);assert(scene.kicks==6 and scene.launch.z>2);scene.loose=nil
+ wipe();mounted();go({Z=true},62);fixture.dt=33;scene.target={q=passer,x=x,y=y+.61};scene.flow=-.92;go({Z=true},1);scene.noEcho=true;go({Z=true},8)
+ assert(scene.kicks==0 and not scene.thrust);scene.loose=true;go({Z=true},1);assert(scene.kicks==1 and scene.launch.z>2);scene.loose=nil
  leave();print('PASS 098 late ragdoll single correction')
  local function begin(dt,angle,slow,round)
   wipe();selected=if slow then 1 else #fleet-1;mounted();go({Z=true},205);fixture.dt=dt
@@ -740,6 +794,45 @@ do
   else assert(ride and not ride.flight and ride.z==ride.ground and y==oldY);scene.pending=nil;leave() end
   print('PASS 098 landing',mode)
  end
+ -- 0910: heights and normals can describe different triangles on a bank.
+ for _,dt in ipairs({16,33,50,80}) do
+  for _,row in ipairs({{.10,.21,true},{.36,.69,false},{.88,.71,true},{1.07,.69,true},{.80,.21,false}}) do
+   local slope,nz,slow=table.unpack(row);local start=begin(dt,slope,slow)
+   fixture.facet=nz;fixture.offFace=if slope>.2 then .19 else nil
+   local top,air=0,false
+   for j=1,math.ceil(5500/dt) do
+    go({Z=true},1);assert(ride and not ride.safety,'profile '..slope..' n='..nz..' dt='..dt..' s='..(y-start))
+    top=math.max(top,ride.z);air=air or ride.flight~=nil
+    if y-start>13 and not ride.flight then break end
+   end
+   assert(y-start>13 and top>=4*slope and ride.z==0 and air==not slow,'profile run '..slope..' '..(y-start))
+   fixture.facet=nil;fixture.offFace=nil;leave();print('PASS 0910 profile',dt,slope,nz)
+  end
+ end
+ for _,dh in ipairs({.30,.48,1}) do
+  local start=begin(50,.30,false);fixture.facet=.21
+  fixture.map=function(yy) return if yy>start then dh else 0,0 end
+  go({Z=true},8);assert(ride.safety and y<start and not ride.flight);fixture.facet=nil;leave()
+  print('PASS 0910 false ground at ledge',dh)
+ end
+ for _,test in ipairs({'still','transient','secondWall'}) do
+  begin(33,.35,false);local y0=y
+  fixture.ambiguous=true;wall=test=='secondWall';go({Z=true},1)
+  assert(y==y0 and (not not ride.safety)==(test=='secondWall'),test)
+  if test=='transient' then fixture.ambiguous=false end
+  go({Z=true},4)
+  if test=='transient' then assert(y>y0 and not ride.safety,test) else assert(y==y0 and ride.safety,test) end
+  fixture.ambiguous=nil;wall=false;leave();print('PASS 0910 ambiguous face',test)
+ end
+ for _,persist in ipairs({false,true}) do
+  begin(33,.48,false)
+  for j=1,70 do go({Z=true},1);if ride.flight then break end end
+  assert(ride.flight and not ride.probes.air);local y0=y
+  fixture.downward=true;go({Z=true},1);assert(ride.flight and y==y0 and not ride.safety)
+  fixture.downward=persist;go({Z=true},1)
+  if persist then assert(ride.safety and y==y0) else assert(not ride.safety and y>y0) end
+  fixture.downward=nil;go({Z=true},76);assert(not ride.flight);leave();print('PASS 0910 prelaunch echo vs real underside',persist)
+ end
  wipe();selected=1;h=save
 end
 -- 099: replay the measured vehicle edge and test the pedestrian root
@@ -750,7 +843,7 @@ do
   scene.target=nil;scene.thrust=nil;scene.flow=nil;scene.noEcho=nil;scene.live=nil;scene.accept=nil;scene.kicks=0
   scene.cross=nil;scene.vertical=nil;scene.wake=nil;scene.launch=nil;protected=false
   scene.trips=0;scene.rescues=0;scene.hitX=nil;scene.hitY=nil;scene.hitZ=nil;scene.rootZ=nil
-  scene.loose=nil;scene.denied=nil;scene.tripError=nil;scene.both=nil;fixture.dt=nil
+  scene.loose=nil;scene.immediate=nil;scene.denied=nil;scene.tripError=nil;scene.both=nil;fixture.dt=nil
   mounted();go({Z=true},206);assert(ride.kmh==89)
   scene.target={q=q,x=x+side,y=y+dist}
  end
@@ -769,7 +862,7 @@ do
   assert((scene.kicks==1)==(vy<0));leave();print('PASS 099 missing return: tracked approach vs discontinuity',vy)
  end
  for _,q in ipairs({car,passer}) do
-  setup(q,2.77,.57);fixture.dt=50;go({Z=true},1);assert(ride.nearby and not scene.thrust)
+  setup(q,2.77,.57);scene.immediate=true;fixture.dt=50;go({Z=true},1);assert(ride.nearby and not scene.thrust)
   local t=ride.nearby.t;scene.noEcho=true;go({Z=true},1)
   assert(ride.nearby and ride.nearby.t==t and not scene.thrust and scene.target.y-y>=.539)
   go({Z=true},1);assert(scene.thrust and scene.kicks==1 and scene.target.y-y>=.539)
@@ -777,15 +870,15 @@ do
  end
  for _,test in ipairs({'head','ankle','arm','edge','zero','duplicate','already'}) do
   setup(passer,.89,if test=='edge' then -.68 else .11)
-  scene.hitY=y+.61;scene.hitX=x+.15
+  scene.accept=true;scene.hitY=y+.61;scene.hitX=x+.15
   if test=='head' then scene.hitZ=1.78 elseif test=='ankle' then scene.hitZ=.04
   elseif test=='arm' then scene.hitX=x+.61 elseif test=='duplicate' then scene.both=true
   elseif test=='zero' then scene.hitX=0;scene.hitY=0;scene.hitZ=0
   elseif test=='already' then scene.loose=true end
   go({Z=true},1)
-  assert(scene.trips==(if scene.loose then 0 else 1) and scene.kicks==1 and not ride.safety and scene.launch.z>2,test)
+  assert(scene.trips==(if scene.loose then 0 else 1) and scene.kicks==(if scene.loose then 1 else 0) and not ride.safety,test)
   scene.noEcho=true;go({Z=true},1);scene.loose=true;go({Z=true},9)
-  assert(scene.rescues==0 and scene.trips<=1 and ride.bumper.loose and not ride.safety and scene.target.y-y>=.539)
+  assert(scene.launch and scene.launch.z>2 and scene.rescues==0 and scene.trips<=1 and ride.bumper.loose and not ride.safety and scene.target.y-y>=.539)
   leave();print('PASS 099 validated pedestrian body, single fall',test)
  end
  for _,fault in ipairs({'linked','dead','otherPlayer','animal','seated','hidden','mission','real','bad','pending','stale','side','overpass','behind','otherCar'}) do
@@ -795,22 +888,61 @@ do
   go({Z=true},2);assert(scene.trips==0 and not scene.thrust and scene.kicks==0,fault)
   scene[fault]=nil;protected=false;leave();print('PASS 099 no fall on excluded or uncertain pedestrian',fault)
  end
- for _,test in ipairs({'late','denied','tripError','protected','moving','speedKept','pinned'}) do
+ for _,test in ipairs({'late','denied','tripError','protected','moving','speedKept','pinned','expired','recovered'}) do
   setup(passer,.61,0);fixture.dt=33;scene[test]=true;go({Z=true},1)
-  assert(scene.trips==1 and scene.kicks==1 and scene.thrust and not ride.safety)
+  assert(scene.trips==1 and scene.kicks==0 and not scene.thrust and not ride.safety)
   assert(ride.bumper.fall==(if test=='denied' then 'refus' elseif test=='tripError' then 'indisponible' else 'demande'))
-  if test=='protected' then protected=true elseif test=='moving' then scene.target.y+=.39
+  if test=='protected' then protected=true elseif test=='moving' then scene.target.y+=2
   elseif test=='speedKept' then scene.live={x=2,y=26,z=0} end
-  go({Z=true},11)
-  if test=='pinned' then go({Z=true},32);assert(scene.trips==1 and scene.rescues==1)
-  elseif test=='protected' or test=='moving' then assert(scene.rescues==0)
-  else
-   assert(scene.rescues==(if test=='speedKept' then 0 else 1))
-   local before=scene.kicks;scene.loose=true;go({Z=true},1)
-   assert(scene.kicks==before+1 and scene.launch.z>2 and ride.bumper.loose)
+  go({Z=true},11);assert(scene.kicks==0 and not scene.thrust and scene.rescues==0)
+  if test=='expired' or test=='pinned' then go({Z=true},32);assert(speed<1.6 and scene.target.y-y>.53) end
+  if test~='pinned' and test~='denied' and test~='tripError' then scene.loose=true end
+  go({Z=true},1)
+  if test=='late' or test=='recovered' or test=='speedKept' then
+   assert(scene.kicks==1 and scene.launch.z>2 and ride.bumper.loose)
    if test=='speedKept' then assert(scene.launch.y==26 and scene.launch.x==2) end
+   scene.loose=false;go({Z=true},6);assert(scene.kicks==1)
+  else assert(scene.kicks==0 and not scene.thrust,test) end
+  assert(scene.trips==1 and scene.rescues==0);scene[test]=nil;protected=false;leave();print('PASS 0910 no upright launch',test)
+ end
+ -- 0910: replay the two rejected car edges and the lost mixed channel.
+ for _,row in ipairs({{.79,5.11},{-.86,2.91},{.05,.61}}) do
+  for _,dt in ipairs({16,33,50,80}) do
+   local offset,d=table.unpack(row);setup(car,d,offset);fixture.dt=dt;scene.noEcho=true;scene.backupHit=true
+   for j=1,26 do go({Z=true},1);if scene.thrust then break end end
+   assert(scene.kicks==1 and scene.launch.y>10 and not ride.safety and scene.target.y-y>=.539)
+   scene.backupHit=nil;go({Z=true},11);assert(scene.target.y-y>=.539)
+   leave();print('PASS 0910 traffic channel',dt,offset)
   end
-  assert(scene.trips==1 and scene.kicks<=6);scene[test]=nil;protected=false;leave();print('PASS 099 bounded transition',test)
+ end
+ for _,mode in ipairs({'disappear','change','blink','hidden','missing','approach','lostApproach','delay','noTraffic','roadblock','conflict'}) do
+  setup(car,.61,0);fixture.dt=33
+  if mode=='approach' or mode=='lostApproach' then scene.target.y=y+2.03;scene.flow=-17 end
+  if mode=='delay' then scene.trafficWait=true elseif mode=='noTraffic' then scene.noTraffic=true
+  elseif mode=='roadblock' then scene.backupHit=true;scene.real=true;scene.noEcho=true end
+  local origin=y;go({Z=true},1)
+  if mode=='delay' then
+   assert(not scene.thrust and y==origin);scene.trafficWait=nil;go({Z=true},1);assert(scene.thrust)
+  elseif mode=='noTraffic' or mode=='roadblock' then
+   assert(ride.safety and not scene.thrust and y==origin);scene.backupHit=nil;scene.real=nil;scene.noTraffic=nil
+  elseif mode=='approach' then
+   assert(not scene.thrust and scene.target.y-y>=.539+.033*17)
+   scene.noEcho=true;scene.target.y-=.033*17;go({Z=true},1)
+   assert(scene.kicks==1 and scene.target.y-y>=.539 and not ride.safety)
+  elseif mode=='conflict' then
+   assert(scene.thrust);scene.real=true;go({Z=true},1);assert(ride.safety and ride.history and #ride.history>0)
+   scene.real=nil;go({Z=true},17);assert(#ride.history==0)
+  else
+   local stopped=y;local writes=scene.kicks
+   scene.noEcho=true;scene.gone=mode~='hidden' and mode~='change';scene.hidden=mode=='hidden';scene.reuse=mode=='change'
+   go({Z=true},4);assert(y==stopped and scene.kicks==writes and not ride.safety,mode)
+   if mode=='blink' then
+    scene.gone=false;go({Z=true},7);assert(y-stopped<.08 and scene.kicks==writes and not ride.safety)
+   else
+    go({Z=true},10);assert(ride.safety and y==stopped and scene.kicks==writes,mode)
+   end
+  end
+  scene.reuse=nil;scene.gone=nil;scene.hidden=nil;scene.trafficWait=nil;scene.backupHit=nil;leave();print('PASS 0910 traffic retention',mode)
  end
  for _,side in ipairs({-.91,.91}) do
   setup(car,.61,side);go({Z=true},2);assert(not scene.thrust and ride.safety);leave();print('PASS 099 no distant side swipe',side)
