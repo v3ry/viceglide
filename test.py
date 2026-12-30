@@ -265,15 +265,7 @@ local vise={events={on=noCameraBus,emit=noCameraBus},weapon={tuning={get_field=f
    if depth<=0 then return false end
    local scale=.5/math.tan(math.rad(camTest.fov*.5))/depth
    buffer.writef32(z,0,.5+lateral*scale*9/16);buffer.writef32(out,0,.5-(rise*math.cos(camTest.pitch)-f*math.sin(camTest.pitch))*scale) else buffer.writef32(out,0,.8-b*.27) end;return true
- elseif n=='PAD::GET_CONTROL_NORMAL' then
-  assert((p==2 or p==0) and s=='i32,u32->f32')
-  if p==2 then
-   fixture.groupReads=(fixture.groupReads or 0)+1
-   if not render or k.phone or k.TAB or k.LB then fixture.invalidRead='group 2 outside look' end
-   if k.noLook2 then error('unavailable') end
-   return k['bound2_'..a] or 0
-  end
-  return k['raw_'..a] or 0
+ elseif n=='PAD::GET_CONTROL_NORMAL' then assert(p==0 and s=='i32,u32->f32');return k['raw_'..a] or 0
  elseif n=='PAD::GET_CONTROL_UNBOUND_NORMAL' then assert((p==2 or p==0) and s=='i32,u32->f32');if p==0 then return k['group0_'..a] or 0 end;return k[a] or 0
  elseif n=='CAMERA::_CAM_SET_GAMEPLAY_RELATIVE_HEADING_AND_PITCH' then error("gameplay camera write")
  elseif n=='CAMERA::IS_SCREEN_FADED_IN' then return not k.faded
@@ -1661,40 +1653,27 @@ do
  scene.target=nil;scene.loose=nil;scene.live=nil;scene.kicks=0;scene.thrust=nil;scene.noEcho=nil;fixture.dt=nil
  selected=1;h=save
 end
+do
+ local live,events={},{}
+ vise.audio={play_at=function(path,x,y,z,opt)
+  local id=#events+1;events[id]={path,opt.volume};live[id]=true;return id
+ end,stop=function(id) live[id]=nil end}
+ local h={time=0,kmh=0,x=0,y=0,z=0}
+ motor.tick(h,true,false);assert(#events==0)
+ for i=0,36 do
+  h.kmh=math.max(1,i*3);h.time+=.21;motor.tick(h,true,false)
+  assert(events[i+1][1]==string.format('viceglide_audio/m%02d%s.wav',i,if i%2==0 then 'a' else 'b'))
+  assert(events[i+1][2]<=.28 and (i==0 or events[i+1][2]>events[i][2]))
+  local count=0;for _ in live do count+=1 end;assert(count<=3)
+  print('PASS RC3 speed band',i)
+ end
+ h.kmh=0;motor.tick(h,false,false);assert(not next(live))
+ mounted();go({Z=true},70);assert(next(live) and ride.hubLogged);leave();assert(not next(live));print('PASS RC3 dismount silence')
+ local attempts=0;vise.audio.play_at=function() attempts+=1;error('device offline') end
+ mounted();go({Z=true},70);assert(ride and ride.hubWarn and attempts==1);leave();vise.audio=nil;print('PASS RC3 device failure and backoff')
+end
 -- 094: pure Luau, no device ownership or disabling the native LOOK actions.
 do
- -- RC2: bound actions in group 2 only; gameplay camera is motionless.
- for _,dt in ipairs({10,25,50}) do
-  for _,dir in ipairs({-1,1}) do
-   mounted();fixture.dt=dt;local reads=fixture.groupReads;local msg={};local saved=vise.log
-   vise.log=function(m) saved(m);if string.find(m,'ViceGlide: visee entree=',1,true) then table.insert(msg,m) end end
-   camTest.yaw=h;camTest.pitch=0;go({bound2_INPUT_LOOK_LR=1},4);assert(fixture.groupReads==reads)
-   go({RMB=true},9);assert(ride.aimPoint and fixture.batch and ride.wasAiming);local before=fixture.batch.skel_r_upperarm.rot
-   go({RMB=true,bound2_INPUT_LOOK_LR=-dir*.62,bound2_INPUT_LOOK_UD=-dir*.57},math.ceil(1120/dt));hud()
-   assert(ride.lookSourceNow=='look2' and fixture.batch and ride.aimPoint and ride.marker)
-   assert(dir*ride.viewYaw>.73 and dir*ride.viewPitch>.23 and dir*ride.armYaw>.65 and dir*ride.armPitch>.45)
-   assert(math.abs(ride.viewYaw)<=ARC and math.abs(ride.viewPitch)<=VERTICAL and fixture.dot)
-   local after=fixture.batch.skel_r_upperarm.rot;assert(math.abs(after.x-before.x)+math.abs(after.y-before.y)>.03)
-   assert(#msg==1 and string.find(msg[1],'entree=look2',1,true) and string.find(msg[1],'cible=true',1,true))
-   go({RMB=true},math.ceil(2190/dt));assert(ride.lookSourceNow=='-' and string.find(msg[#msg],'entree=- actif=0/',1,true))
-   reads=fixture.groupReads;go({RMB=true,phone=true,bound2_INPUT_LOOK_LR=-1},4);go({RMB=true,TAB=true,bound2_INPUT_LOOK_LR=-1},4)
-   assert(reads==fixture.groupReads and not fixture.invalidRead);vise.log=saved;fixture.dt=nil;leave()
-   reads=fixture.groupReads;go({RMB=true,bound2_INPUT_LOOK_LR=1},8);assert(fixture.groupReads==reads and not render)
-   print('PASS RC2 group 2 through camera, arm pose, neutral window and dismount',dt,dir)
-  end
- end
- for _,src in ipairs({'pave','stick','jeu','missing','nan','invalid','quiet'}) do
-  mounted();go({RMB=true},8);local start=ride.sightYaw;local reads=fixture.groupReads
-  local keys={RMB=true,bound2_INPUT_LOOK_LR=1}
-  if src=='pave' then keys.NUMPAD7=true elseif src=='stick' then keys.RX=-1 elseif src=='jeu' then keys.raw_INPUT_LOOK_LR=-1
-  elseif src=='missing' then keys.noLook2=true elseif src=='nan' then keys.bound2_INPUT_LOOK_LR=0/0
-  elseif src=='invalid' then keys.bound2_INPUT_LOOK_LR=10 else keys.bound2_INPUT_LOOK_LR=.00005 end
-  go(keys,3)
-  if src=='pave' or src=='stick' or src=='jeu' then assert(ride.lookSourceNow==src and ride.sightYaw>start and reads==fixture.groupReads,src)
-  else assert(ride.sightYaw==start and ride.lookSourceNow=='-' and fixture.groupReads>reads,src)
-   keys.nativeYaw=.13;go(keys,1);assert(ride.lookSourceNow=='rotation-jeu' and math.abs(ride.sightYaw-start-.13)<.001,src) end
-  leave();print('PASS RC2 no double counting or lost gameplay rotation',src)
- end
  for _,dt in ipairs({10,25,50}) do
   mounted();fixture.dt=dt;local k1={nativeYaw=-.18,nativePitch=.108};go(k1,61)
   assert(ride.lookSource=='rotation-jeu' and math.abs(ride.viewYaw+.18)<.001 and math.abs(ride.viewPitch-PITCH-.108)<.001)

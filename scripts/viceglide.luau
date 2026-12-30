@@ -1,4 +1,4 @@
--- ViceGlide 1.0.0-rc.2 — Electric Unicycle Mod | VISE 1.2.1 | story mode only
+-- ViceGlide 1.0.0-rc.3 — Electric Unicycle Mod | VISE 1.2.1 | story mode only
 -- ZQSD/WASD / LX,LY : conduite | Tab/L1/pave *, RMB/L2, LMB/R2, R/Cercle | Numpad 5 : monter / descendre | 8 : accelerer | 2 : freiner | 4 / 6 : tourner | 0 : vue | 1/3 : garage | decimal : limite ville
 local Body = require("body_prop")
 local function log(m) vise.log('ViceGlide: '..m) end
@@ -222,7 +222,7 @@ local function lookAxis(id)
  local read,value=pcall(call,'PAD::GET_CONTROL_NORMAL','i32,u32->f32',0,id)
  return if read and type(value)=='number' and math.abs(value)>.0001 then math.clamp(value,-1,1) else 0
 end
-local function lookPair(aimed)
+local function lookPair()
  local x=(if key('NUMPAD9') then 1 else 0)-(if key('NUMPAD7') then 1 else 0)
  local y=(if key('ADD') then 1 else 0)-(if key('SUBTRACT') then 1 else 0)
  if x~=0 or y~=0 then return x,y,'pave' end
@@ -231,33 +231,22 @@ local function lookPair(aimed)
  if rx==rx and ry==ry and rx*rx+ry*ry>.0036 then
   return math.clamp(rx,-1,1),math.clamp(ry,-1,1),'stick'
  end
- x,y=lookAxis(lookX),-lookAxis(lookY)
- -- Some runners route bound look actions to group 2 only. Never sum
- -- providers, and never query this extra pair outside owned, mounted aim.
- if aimed and x==0 and y==0 then
-  local okX,a=pcall(call,'PAD::GET_CONTROL_NORMAL','i32,u32->f32',2,lookX)
-  local okY,b=pcall(call,'PAD::GET_CONTROL_NORMAL','i32,u32->f32',2,lookY)
-  if okX and okY and type(a)=='number' and type(b)=='number' and math.abs(a)<=1 and math.abs(b)<=1
-   and a*a+b*b>.000004 then return a,-b,'look2' end
- end
- return x,y,'jeu'
+ return lookAxis(lookX),-lookAxis(lookY),'jeu'
 end
 -- Fallback for runners applying mouse motion to gameplay rotation instead
 -- of PAD axes. Never feed the rendered script camera back into itself.
 -- The pinned trainer uses radians and rotation order 2 on this build.
 local function gameLook(r,aimed)
- local prev=r.gameLook;r.gameLook=nil;r.lookReject='invalide'
+ local prev=r.gameLook;r.gameLook=nil
  local ok,p,_,y=pcall(call,'CAMERA::GET_GAMEPLAY_CAM_ROT','i32->v3',2)
  if not ok or type(p)~='number' or type(y)~='number' or not (math.abs(p)<=1.58 and math.abs(y)<=6.29) then return 0,0 end
- r.lookReject='miroir'
  if r.yaw and r.tilt and math.abs(deltaAngle(y-r.yaw))<.0005 and math.abs(p-r.tilt)<.0005 then return 0,0 end
- r.gameLook={y,p,r.h,aimed,r.time};r.lookReject='reprise'
+ r.gameLook={y,p,r.h,aimed,r.time}
  if not prev or prev[4]~=aimed or r.time-prev[5]>.09 then return 0,0 end
  local dx,dy=deltaAngle(y-prev[1]),p-prev[2]
  -- Ignore camera switches and heading changes driven by steering rather
  -- than look. Never convert time spent in a menu to a camera movement.
- if math.abs(dx)>.40 or math.abs(dy)>.31 then r.lookReject='saut';return 0,0 end
- r.lookReject=if math.abs(deltaAngle(r.h-prev[3]))>.0001 then 'virage' else 'stable'
+ if math.abs(dx)>.40 or math.abs(dy)>.31 then return 0,0 end
  if math.abs(dx)<.0001 or math.abs(deltaAngle(r.h-prev[3]))>.0001 then dx=0 end
  if math.abs(dy)<.0001 then dy=0 end
  return -dx,dy
@@ -271,30 +260,13 @@ local function trackLook(r,dt)
  if not r.sightYaw then
   r.sightYaw=0;r.lookPitch=PITCH;r.viewYaw=0;r.viewPitch=PITCH
  end
- local side,up,source=0,0,'-';r.lookReject='inactive'
+ local side,up,source=0,0,'-'
  if not locked and r.render and r.camGood~=false and r.cam and call('CAMERA::IS_CAM_RENDERING','i32->b',r.cam) then
-  side,up,source=lookPair(aimed)
+  side,up,source=lookPair()
   if side==0 and up==0 then
    side,up=gameLook(r,aimed);source='rotation-jeu'
   else r.gameLook=nil end
  else r.gameLook=nil end
- -- Current frame, not the last input ever seen on this ride.
- r.lookSourceNow=if side~=0 or up~=0 then source else '-'
- if aimed then
-  if not r.wasAiming or not r.lookWindow then
-   r.lookWindow=r.time+.65;r.lookFrames=0;r.lookMoves=0;r.lookPeak=0;r.lookLast='-'
-  end
-  r.lookFrames+=1
-  if r.lookSourceNow~='-' then
-   r.lookMoves+=1;r.lookLast=source;r.lookPeak=math.max(r.lookPeak,math.abs(side),math.abs(up))
-  end
-  if r.time>=r.lookWindow then
-   log(string.format('visee entree=%s actif=%d/%d pic=%.5f dernier=%s commande=%.1f/%.1f bras=%.1f/%.1f cible=%s',
-    r.lookLast,r.lookMoves,r.lookFrames,r.lookPeak,if r.lookSourceNow=='-' then r.lookReject else source,
-    math.deg(r.viewYaw),math.deg(r.viewPitch),math.deg(r.armYaw or 0),math.deg(r.armPitch or 0),tostring(r.aimPoint~=nil)))
-   r.lookWindow=r.time+1;r.lookFrames=0;r.lookMoves=0;r.lookPeak=0;r.lookLast='-'
-  end
- else r.lookWindow=nil end
  if side~=0 or up~=0 then
   if r.lookSource~=source and r.time>=(r.lookLog or 0) then
    log('camera mouvement : '..source);r.lookLog=r.time+1
@@ -345,7 +317,7 @@ local function releaseCam(r)
   pcall(call,'CAMERA::SET_CAM_ACTIVE','i32,b->',id,false)
   pcall(call,'CAMERA::DESTROY_CAM','i32,b->',id,false)
  end
- r.gameLook=nil;r.lookWindow=nil;r.cam=nil;r.render=nil;r.prevCam=nil;r.camGood=nil;r.fov=nil;r.missed=0;r.audit=0
+ r.gameLook=nil;r.cam=nil;r.render=nil;r.prevCam=nil;r.camGood=nil;r.fov=nil;r.missed=0;r.audit=0
 end
 local function engage(r)
  call('CAMERA::SET_CAM_ACTIVE','i32,b->',r.cam,true)
@@ -494,7 +466,7 @@ local function frameRide(r,dt)
  if not r.fov or math.abs(fov-r.fov)>.05 then call('CAMERA::SET_CAM_FOV','i32,f32->',r.cam,fov);r.fov=fov end
  if not r.render then engage(r) end
  -- The transform read at the start of the next tick belongs to this cap.
- r.prevCam={cx,cy,cz,r.h,r.viewYaw,r.viewPitch,r.wasAiming,r.lookSourceNow,dist,fov}
+ r.prevCam={cx,cy,cz,r.h,r.viewYaw,r.viewPitch,r.wasAiming,r.lookSource,dist,fov}
 end
 local function updateCam(r,dt)
  local ok,e=pcall(frameRide,r,dt)
@@ -2491,7 +2463,42 @@ local function garage(r,gas,brake,steer,wheel)
  if call('STREAMING::HAS_MODEL_LOADED','u64->b',r.pending) then return r.choice end
  if r.time-r.pickAt>6 then cancelChoice(r);tell('Chargement trop long - roue conservee') end
 end
+-- Short equal-power grains: VISE 1.2.1 has no real-time pitch or gain setter.
+local motor={volume=.28}
+function motor.stop(r)
+ if not r or not r.hub then return end
+ local h=r.hub;r.hub=nil
+ for i=1,3 do if h[i] then pcall(h.stop,h[i]) end end
+end
+function motor.tick(r,gas,brake)
+ local a=vise.audio
+ if not a or not a.play_at or not a.stop or motor.volume<=0 or r.safety or r.kmh<1 or (r.stepMs or 0)>150 then
+  motor.stop(r);return
+ end
+ if r.time<(r.hubRetry or 0) then return end
+ local h=r.hub
+ if not h then h={next=r.time,slot=0,stop=a.stop};r.hub=h end
+ if r.time<h.next then return end
+ h.next=math.max(h.next+.2,r.time+.14)
+ h.slot=h.slot%3+1
+ if h[h.slot] then pcall(h.stop,h[h.slot]);h[h.slot]=nil end
+ local v=math.min(108,r.kmh)
+ local band=math.floor(v/3+.5)
+ h.alt=not h.alt
+ local file=string.format('viceglide_audio/m%02d%s.wav',band,if h.alt then 'a' else 'b')
+ local gain=motor.volume*(.18+.82*math.sqrt(v/108))*math.min(1,v/5)
+ gain*=if r.flight then .32 elseif brake then .84 elseif gas then 1 else .68
+ local ok,id=pcall(a.play_at,file,r.x,r.y,r.z,{volume=gain})
+ if ok and type(id)=='number' and id>0 then
+  h[h.slot]=id
+  if not r.hubLogged then r.hubLogged=true;log('moteur electrique actif : '..file) end
+ else
+  motor.stop(r);r.hubRetry=r.time+5
+  if not r.hubWarn then r.hubWarn=true;log('son moteur indisponible : '..file) end
+ end
+end
 local function stop(reason)
+ motor.stop(ride)
  if ride and reason~='shutdown' then
   cancelChoice(ride)
   log(string.format('trajet %s : %.1f m, pic %d km/h',ride.profile.id,ride.trip,ride.peak))
@@ -2710,6 +2717,7 @@ local function tick()
  if not r.returning or (r.clip~='support' and r.clip~='glide') then ok,msg=pcall(transition,p,r,moved) end
  if not ok then stop('transition refusee : '..tostring(msg));return end
  if moved then place(r) elseif steer~=0 then call('ENTITY::SET_ENTITY_HEADING','h,f32->',r.obj,r.h) end
+ motor.tick(r,gas,brake)
  updateCam(r,dt)
  if r.gun then
   inspectShot(p,r)
@@ -2733,4 +2741,4 @@ local function tick()
 end
 vise.on_tick(function() local ok,e=pcall(tick);if not ok then pcall(stop,tostring(e)) end end)
 vise.on_unload(stop)
-log('1.0.0-rc.2 | One Wheel. No Rules. | TEST | visee | contact doux | balises | 12 departs | poussee | portes | objets | prise | idle | equilibre | Tab/LB/* armes | relax | approche | reception | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')
+log('1.0.0-rc.3 | One Wheel. No Rules. | TEST | moteur electrique | contact doux | balises | 12 departs | poussee | portes | objets | prise | idle | equilibre | Tab/LB/* armes | relax | approche | reception | BeGlide | visee large | Garage 1/3 | 079 | ZQSD/WASD, stick G, pavé | 5 ou LS + gauche | 079 continu | main droite | camera jeu + pave 7/9 +/- | sans ASI souris | camera 90 H x 30 V | tir auto')

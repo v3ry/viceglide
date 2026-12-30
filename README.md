@@ -1,14 +1,12 @@
 # ViceGlide — Electric Unicycle Mod
 
-*One Wheel. No Rules.* · [v1.0.0-rc.2](https://github.com/v3ry/viceglide/tree/v1.0.0-rc.2) · [v3ry3D](https://www.v3ry3d.com/)
+*One Wheel. No Rules.* · [v1.0.0-rc.3](https://github.com/v3ry/viceglide/tree/v1.0.0-rc.3) · [v3ry3D](https://www.v3ry3d.com/)
 
 Mod solo en Luau pour **VISE 1.2.1** et le mode histoire de GTA VI `1.0.2.1`. Douze roues pilotables sans remplacer les véhicules du jeu. Poses 079 : pied gauche sur la pédale, pied droit à terre au repos, impulsion pour démarrer.
 
-**RC2 — version de test, pas la 1.0 finale.** Sur une installation RC1 complète, jeu fermé, sauvegarder `scripts/viceglide.luau` hors du dossier surveillé et remplacer **uniquement ce fichier**. Ne pas copier le dossier `scripts` entier. Ni changement de noyau, de plugin, de ressources ou de préférences, ni deuxième copie du mod. Pour revenir en arrière, restaurer le script précédent jeu fermé.
+**RC3 — moteur électrique.** Jeu fermé, sauvegarder le script précédent hors de `scripts/`, installer `scripts/viceglide_audio/` à côté de `scripts/viceglide.luau`, puis remplacer ce dernier. Les 74 sons PCM mono sont synthétisés par `tools/motor.py`. La hauteur suit la vitesse mesurée par le compteur, pas la touche des gaz. Le son est plus discret en roue libre et en l’air. Silence à l’arrêt et à la descente. Sans sortie audio, la conduite reste disponible. Pour le couper, régler `motor.volume` à zéro dans le script (défaut 0,28).
 
-**Visée clavier/souris sur Suspect Native.** Vérifier d’abord la souris à pied. Monter avec `5`, sélectionner une arme, maintenir le clic droit et balayer franchement à gauche/droite puis en hauteur pendant deux secondes par axe. Faire le même essai au pavé `7`/`9` et `+`/`−`, puis redescendre et vérifier la souris à pied. La caméra reste limitée à ±45° en horizontal et ±15° en vertical. La cible et le bras peuvent monter davantage. Refaire le test sur Vodka Continued comme témoin.
-
-La RC2 essaie aussi les axes LOOK liés du groupe 2 (`look2`), seulement en visée, caméra du mod active, si les entrées prioritaires sont neutres. Elle ne capte pas la souris et ne modifie pas TrueKeys. Dans `vise.log`, `visee entree=` indique la dernière source **sur la fenêtre mesurée**, `actif` le nombre d’images avec mouvement, `pic` l’amplitude dans l’unité de cette source, `commande` et `bras` les angles calculés. Comparer à `secteur : rendu` et au mouvement visible. Si seuls les essais au pavé fonctionnent, vérifier le routage des entrées plutôt que de changer la pose. En mode `native`, TrueKeys peut envoyer le mouvement aux caméras internes sans alimenter les axes du script. Le réglage facultatif `look` affecte aussi le jeu à pied : le tester séparément, uniquement sur Native, après sauvegarde de la configuration. Aucune de ces pistes ne prouve que le moteur reçoit la souris pendant la visée.
+**Commandes.** Retour à la caméra et à la visée de la RC1, sans modification de TrueKeys. Les protections de collision et les balises de la RC2 sont conservées. Vérifier `moteur electrique actif` dans `vise.log` puis écouter une accélération, une décélération et un arrêt. Pour revenir à la RC2, restaurer le script précédent et retirer uniquement `viceglide_audio/` jeu fermé.
 
 **Premier essai :** active Verr Num, monte avec le **5 du pavé** sur un sol plat, attends l’appui du pied droit, puis appuie sur **3**. Tu passes de la MR01 à la V8S. Sans nouvelle pression pendant 1,15 s, le modèle est chargé. Avec **1** depuis la MR01, tu peux aussi passer directement à la P6 piste. Accélère avec **8** et freine avec **2**.
 
@@ -122,7 +120,7 @@ Le buste suit la prise de vitesse (jusqu’à 13° vers l’avant), puis se redr
 - **Arme secondaire** : si la première arme est vide, choisir la seconde avec `Tab` ou `LB`, relâcher le tir, viser puis cliquer ou presser `RT`. Même après une remontée, si le jeu signale encore « pas prête », le mod compare le modèle, l’identifiant d’inventaire et le chargeur de l’arme en main pendant la visée puis au clic. Une arme vide ou non identifiée ne permet pas cette reprise. Aucun échange forcé, aucune munition ajoutée. `reprise : selection` indique une demande ; vérifier ensuite `detente bilan` avec `tir=true` et `baisse=true` dans `vise.log`.
 - **Tir maintenu** : viser puis maintenir le tir. Sur les modèles automatiques reconnus, chaque nouvelle demande attend une baisse du chargeur, la fin du tir natif et la cadence de l’arme si elle est disponible. Les armes non reconnues, semi-automatiques et à rafale limitée conservent une demande par pression. Le jeu reste seul responsable des projectiles et des munitions. Le maintien ne relance pas la pose 079.
 - **Recharge** : en fin de chargeur, la rafale peut reprendre sur la même arme si les deux commandes sont restées enfoncées et si le remplissage est confirmé. Relâcher, changer d’arme ou ouvrir le téléphone interrompt le maintien. Pas de tir différé après relâchement.
-- **Contrôle en jeu** : vérifier la souris à pied, monter avec `5`, regarder dans les deux directions, redescendre et vérifier la souris à pied une seconde fois. Dans `vise.log`, rechercher `ViceGlide: 1.0.0-rc.2`, `camera mouvement`, `secteur : rendu` et `commande`. Pour les armes, comparer `arme : … mode=auto`, `maintien : demandes=… baisses=…` et les bilans du chargeur. Les tests hors jeu ne confirment ni les entrées physiques ni la cadence réelle.
+- **Contrôle en jeu** : vérifier la souris à pied, monter avec `5`, regarder dans les deux directions, redescendre et vérifier la souris à pied une seconde fois. Dans `vise.log`, rechercher `ViceGlide: 1.0.0-rc.3`, `camera mouvement`, `secteur : rendu` et `commande`. Pour les armes, comparer `arme : … mode=auto`, `maintien : demandes=… baisses=…` et les bilans du chargeur. Les tests hors jeu ne confirment ni les entrées physiques ni la cadence réelle.
 
 ## Installation
 
@@ -130,7 +128,7 @@ Le buste suit la prise de vitesse (jusqu’à 13° vers l’avant), puis se redr
 
 1. Sauvegarder l’ancien script et son fichier de préférences hors de `scripts/`. Déplacer `scripts/monoroue.luau` hors du dossier surveillé : les deux scripts ne doivent jamais être chargés ensemble.
 2. Si `scripts/.data/monoroue.json` existe, le renommer en `scripts/.data/viceglide.json` **sans écraser un fichier existant**. VISE utilise le nom du script pour retrouver les préférences, dont la dernière roue sélectionnée.
-3. Installer `scripts/viceglide.luau` et relancer le jeu. Chercher `ViceGlide: 1.0.0-rc.2` dans `vise.log`. MR01 reste le nom du premier modèle du garage, pas celui du mod.
+3. Installer `scripts/viceglide_audio/` et `scripts/viceglide.luau` et relancer le jeu. Chercher `ViceGlide: 1.0.0-rc.3` dans `vise.log`. MR01 reste le nom du premier modèle du garage, pas celui du mod.
 
 **Installation neuve ou mise à niveau du catalogue :**
 
@@ -149,7 +147,7 @@ Le buste suit la prise de vitesse (jusqu’à 13° vers l’avant), puis se redr
 
    Le constructeur contrôle le catalogue initial (296 ou 304 entrées), ses pointeurs et les enregistrements existants. Il génère 11 modèles depuis 0.9.4 ou seulement 3 depuis 0.9.5 ; les deux chemins donnent le même catalogue de 307 entrées. Il vérifie les quatre niveaux de détail des modèles générés. Il n’écrit pas dans le jeu.
 5. Sous `mods/stream/addon/`, conserver la MR01 et les deux `.zcd` fournis, puis ajouter les nouveaux `v3_mr_*.zdr` depuis la sortie du garage. Placer le **nouveau** `am_electronics.ztyp` dans `mods/stream/`, puis le seul `scripts/viceglide.luau` dans `scripts/`. Ne pas placer les tests ni une copie de sauvegarde dans ce dossier.
-6. Lancer le jeu normalement. Vérifier la bannière `ViceGlide: 1.0.0-rc.2` dans `vise.log`. Vérifier en priorité `5 → 3 → 8 → 2`, l’alignement des pédales, la lecture du compteur et la mémoire du choix après une descente. En cas de chargement manquant, vérifier le catalogue et les noms des onze modèles ajoutés, pas `vise_core.dll`.
+6. Lancer le jeu normalement. Vérifier la bannière `ViceGlide: 1.0.0-rc.3` dans `vise.log`. Vérifier en priorité `5 → 3 → 8 → 2`, l’alignement des pédales, la lecture du compteur et la mémoire du choix après une descente. En cas de chargement manquant, vérifier le catalogue et les noms des onze modèles ajoutés, pas `vise_core.dll`.
 
 ## Développement
 
