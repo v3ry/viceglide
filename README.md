@@ -179,6 +179,14 @@ The installer builds all twelve models locally. Existing files it replaces are b
 
 Garder hors Git les donneurs, les fichiers de jeu générés, les journaux, les configurations et les sauvegardes du joueur.
 
+## Gameplay
+
+| [![Falko on the sand](media/gallery-01-falko.jpg)](media/gallery-01-falko.jpg) | [![Coast at 50 km/h](media/gallery-02-coast.jpg)](media/gallery-02-coast.jpg) |
+|:---:|:---:|
+| [![Gellhorn](media/gallery-03-gellhorn.jpg)](media/gallery-03-gellhorn.jpg) | [![F18 downtown](media/gallery-04-downtown.jpg)](media/gallery-04-downtown.jpg) |
+
+[Lineup 1/3](media/gallery-05-garage.jpg) · [Lineup 2/3](media/gallery-06-garage.jpg) · [Lineup 3/3](media/gallery-07-garage.jpg) · [Controls](media/gallery-08-controls.jpg)
+
 ## License
 
 Original code and installer: MIT. Original 3D models, animations and sounds: CC BY-NC-SA 4.0. ViceGlide logo and branding: all rights reserved. Monetized gameplay videos and streams are welcome. Third-party rights remain separate. [Full terms and attribution](https://github.com/v3ry/viceglide/blob/main/LICENSE).
