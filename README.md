@@ -178,3 +178,7 @@ The installer builds all twelve models locally. Existing files it replaces are b
 - `python tools/road_test.py <luau> --mode mixed --seconds 800` : durée **simulée par roue** sur les douze profils. Modes `mixed`, `keyboard`, `city`, `sonde` et `legacy`, sélection `--first 1 --last 12`, graine `--seed 96`. Les tests ne lancent pas le jeu.
 
 Garder hors Git les donneurs, les fichiers de jeu générés, les journaux, les configurations et les sauvegardes du joueur.
+
+## License
+
+Original code and installer: MIT. Original 3D models, animations and sounds: CC BY-NC-SA 4.0. ViceGlide logo and branding: all rights reserved. Monetized gameplay videos and streams are welcome. Third-party rights remain separate. [Full terms and attribution](https://github.com/v3ry/viceglide/blob/main/LICENSE).

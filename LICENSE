@@ -1,0 +1,52 @@
+ViceGlide — licensing by component
+Copyright © 2027 v3ry (v3ry3D) · https://www.v3ry3d.com/
+Source: https://github.com/v3ry/viceglide
+
+These grants cover only rights held by v3ry in ViceGlide, including the
+original material in releases v1.0.0 and v1.0.1. They apply by component,
+not as a choice between two licenses for the same work.
+
+1. Software — MIT (LICENSES/MIT.txt)
+Original Luau, Python, Windows launcher and installer code, including
+build tools and tests, may be used commercially under the MIT terms.
+Keep the copyright and permission notices in copies or substantial portions.
+The MIT grant does not cover the artwork, motion data or audio generated
+by or packaged with that software.
+
+2. Original creative assets — CC BY-NC-SA 4.0
+Original 3D geometry and materials (model/*.obj, *.mtl and subfolders),
+animation and pose data (*.vanim.json, original motion in *.zcd) and
+original sounds (scripts/viceglide_audio/*.wav) are licensed under
+Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International.
+See LICENSES/CC-BY-NC-SA-4.0.txt and
+https://creativecommons.org/licenses/by-nc-sa/4.0/ .
+When sharing, credit the author, link the source and license, retain
+required notices and indicate changes. Share adaptations under the same
+or a permitted compatible license. Commercial use requires separate
+permission except as expressly allowed below. No endorsement is implied.
+Suggested credit: ViceGlide by v3ry (v3ry3D), https://github.com/v3ry/viceglide
+— CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/
+(add a description of changes where applicable).
+
+3. Branding and press materials
+All rights reserved in the ViceGlide logo, visual identity and promotional
+artwork, including original graphics in media/ and the press kit. The
+official press images may be displayed unchanged to identify, review or
+list ViceGlide, including on PortWatch, with credit to v3ry. Resizing is
+allowed. This does not authorize branding another project as ViceGlide.
+
+4. Gameplay videos and streaming — additional permission
+You may record, publish, livestream and monetize gameplay featuring
+ViceGlide, including its original visuals, animations, sounds and branding
+as they appear in play. This separate permission does not require the
+video or stream to use a Creative Commons license. It does not authorize
+selling or distributing standalone assets or implying endorsement.
+
+5. Third-party rights
+Third-party material remains subject to its own terms. Python and the
+VISE tools retain their bundled licenses (runtime/LICENSE.txt, sdk080/LICENSE,
+sdk120/LICENSE). openRAGE is distributed separately under its own terms.
+No rights are granted in Rockstar Games or other third-party content,
+trademarks, game footage or game data, including any such elements in
+screenshots or locally generated files. All rights not granted are reserved.
+Nothing here limits statutory exceptions or rights held independently.
