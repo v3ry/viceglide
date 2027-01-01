@@ -2,9 +2,9 @@
 
 ![ViceGlide](media/banner.jpg)
 
-*One Wheel. No Rules.* · [v1.0.0](https://github.com/v3ry/viceglide/releases/tag/v1.0.0) · [v3ry3D](https://www.v3ry3d.com/)
+*One Wheel. No Rules.* · [v1.0.1](https://github.com/v3ry/viceglide/releases/tag/v1.0.1) · [v3ry3D](https://www.v3ry3d.com/)
 
-**Downloads:** [v1.0.0](https://github.com/v3ry/viceglide/releases/tag/v1.0.0) · **Update** requires an existing 12-wheel garage. **Build-kit** includes the original sources, poses, script and audio. First installs require local asset generation from your own game files; see [Installation](#installation). Neither archive includes game files or VISE.
+**[Download ViceGlide 1.0.1 Full for Windows](https://github.com/v3ry/viceglide/releases/download/v1.0.1/ViceGlide-1.0.1-Full.zip)** · [Installation](#installation) · One ZIP for new installs and updates.
 
 Mod solo en Luau pour **VISE 1.2.1** et le mode histoire de GTA VI `1.0.2.1`. Douze roues pilotables sans remplacer les véhicules du jeu. Poses 079 : pied gauche sur la pédale, pied droit à terre au repos, impulsion pour démarrer.
 
@@ -122,15 +122,29 @@ Le buste suit la prise de vitesse (jusqu’à 13° vers l’avant), puis se redr
 - **Arme secondaire** : si la première arme est vide, choisir la seconde avec `Tab` ou `LB`, relâcher le tir, viser puis cliquer ou presser `RT`. Même après une remontée, si le jeu signale encore « pas prête », le mod compare le modèle, l’identifiant d’inventaire et le chargeur de l’arme en main pendant la visée puis au clic. Une arme vide ou non identifiée ne permet pas cette reprise. Aucun échange forcé, aucune munition ajoutée. `reprise : selection` indique une demande ; vérifier ensuite `detente bilan` avec `tir=true` et `baisse=true` dans `vise.log`.
 - **Tir maintenu** : viser puis maintenir le tir. Sur les modèles automatiques reconnus, chaque nouvelle demande attend une baisse du chargeur, la fin du tir natif et la cadence de l’arme si elle est disponible. Les armes non reconnues, semi-automatiques et à rafale limitée conservent une demande par pression. Le jeu reste seul responsable des projectiles et des munitions. Le maintien ne relance pas la pose 079.
 - **Recharge** : en fin de chargeur, la rafale peut reprendre sur la même arme si les deux commandes sont restées enfoncées et si le remplissage est confirmé. Relâcher, changer d’arme ou ouvrir le téléphone interrompt le maintien. Pas de tir différé après relâchement.
-- **Contrôle en jeu** : vérifier la souris à pied, monter avec `5`, regarder dans les deux directions, redescendre et vérifier la souris à pied une seconde fois. Dans `vise.log`, rechercher `ViceGlide: 1.0.0`, `camera mouvement`, `secteur : rendu` et `commande`. Pour les armes, comparer `arme : … mode=auto`, `maintien : demandes=… baisses=…` et les bilans du chargeur. Les tests hors jeu ne confirment ni les entrées physiques ni la cadence réelle.
+- **Contrôle en jeu** : vérifier la souris à pied, monter avec `5`, regarder dans les deux directions, redescendre et vérifier la souris à pied une seconde fois. Dans `vise.log`, rechercher `ViceGlide: 1.0.1`, `camera mouvement`, `secteur : rendu` et `commande`. Pour les armes, comparer `arme : … mode=auto`, `maintien : demandes=… baisses=…` et les bilans du chargeur. Les tests hors jeu ne confirment ni les entrées physiques ni la cadence réelle.
 
 ## Installation
+
+**Windows x64 · GTA VI Story Mode 1.0.2.1 · VISE 1.2.1 with Luau, VFS and BodyProp**
+
+1. Close GTA VI and its runner. Extract the **Full** ZIP to a separate folder, not into the game. Do not use GitHub’s source archives.
+2. Double-click `Install.cmd`. Select the GTA VI folder containing `levels.rpf`, then the VISE runner folder containing `vise_core.dll`. Confirm the destination.
+3. Wait for **90 files verified**. Start Story Mode, enable Num Lock and press **Numpad 5** to ride. Switch wheels at rest with **Numpad 1 / 3**.
+
+**Français :** ferme le jeu, décompresse le ZIP **Full** à part, lance `Install.cmd`, choisis le dossier du jeu (`levels.rpf`) puis celui du moteur VISE (`vise_core.dll`). Confirme et attends la vérification des 90 fichiers. En mode histoire, active Verr Num et appuie sur **5** au pavé numérique.
+
+No Python installation, Blender or manual compilation. Python 3.13.12 x64 and the MIT-licensed VISE stream-prop tools (0.8.0 and 1.2.0) are included with their licenses. The installer downloads [openRAGE 0.9.0](https://github.com/Two-Play/openRAGE/releases/tag/v0.9.0) from GitHub (~48 MB) and verifies SHA-256. For offline use place its official Windows x64 `openrage.exe` beside `Install.cmd`. Your local game archives must be readable by openRAGE. No game files or VISE runtime are distributed.
+
+The installer builds all twelve models locally. Existing files it replaces are backed up under `ViceGlide-backups` in the runner. A different `am_electronics.ztyp` stops installation; do not delete another mod’s catalogue. Game archives and VISE binaries are never replaced.
+
+### Manual build (developers only)
 
 **Migration vers ViceGlide (0.9.6 à 0.9.11).** Descendre de la roue, puis fermer le jeu pour effectuer la migration manuelle. Les modèles et le catalogue ne changent pas.
 
 1. Sauvegarder l’ancien script et son fichier de préférences hors de `scripts/`. Déplacer `scripts/monoroue.luau` hors du dossier surveillé : les deux scripts ne doivent jamais être chargés ensemble.
 2. Si `scripts/.data/monoroue.json` existe, le renommer en `scripts/.data/viceglide.json` **sans écraser un fichier existant**. VISE utilise le nom du script pour retrouver les préférences, dont la dernière roue sélectionnée.
-3. Installer `scripts/viceglide_audio/` et `scripts/viceglide.luau` et relancer le jeu. Chercher `ViceGlide: 1.0.0` dans `vise.log`. MR01 reste le nom du premier modèle du garage, pas celui du mod.
+3. Installer `scripts/viceglide_audio/` et `scripts/viceglide.luau` et relancer le jeu. Chercher `ViceGlide: 1.0.1` dans `vise.log`. MR01 reste le nom du premier modèle du garage, pas celui du mod.
 
 **Installation neuve ou mise à niveau du catalogue :**
 
@@ -149,7 +163,7 @@ Le buste suit la prise de vitesse (jusqu’à 13° vers l’avant), puis se redr
 
    Le constructeur contrôle le catalogue initial (296 ou 304 entrées), ses pointeurs et les enregistrements existants. Il génère 11 modèles depuis 0.9.4 ou seulement 3 depuis 0.9.5 ; les deux chemins donnent le même catalogue de 307 entrées. Il vérifie les quatre niveaux de détail des modèles générés. Il n’écrit pas dans le jeu.
 5. Sous `mods/stream/addon/`, conserver la MR01 et les deux `.zcd` fournis, puis ajouter les nouveaux `v3_mr_*.zdr` depuis la sortie du garage. Placer le **nouveau** `am_electronics.ztyp` dans `mods/stream/`, puis le seul `scripts/viceglide.luau` dans `scripts/`. Ne pas placer les tests ni une copie de sauvegarde dans ce dossier.
-6. Lancer le jeu normalement. Vérifier la bannière `ViceGlide: 1.0.0` dans `vise.log`. Vérifier en priorité `5 → 3 → 8 → 2`, l’alignement des pédales, la lecture du compteur et la mémoire du choix après une descente. En cas de chargement manquant, vérifier le catalogue et les noms des onze modèles ajoutés, pas `vise_core.dll`.
+6. Lancer le jeu normalement. Vérifier la bannière `ViceGlide: 1.0.1` dans `vise.log`. Vérifier en priorité `5 → 3 → 8 → 2`, l’alignement des pédales, la lecture du compteur et la mémoire du choix après une descente. En cas de chargement manquant, vérifier le catalogue et les noms des onze modèles ajoutés, pas `vise_core.dll`.
 
 ## Développement
 
