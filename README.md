@@ -190,3 +190,5 @@ Garder hors Git les donneurs, les fichiers de jeu générés, les journaux, les 
 ## License
 
 Original code and installer: MIT. Original 3D models, animations and sounds: CC BY-NC-SA 4.0. ViceGlide logo and branding: all rights reserved. Monetized gameplay videos and streams are welcome. Third-party rights remain separate. [Full terms and attribution](https://github.com/v3ry/viceglide/blob/main/LICENSE).
+
+portwatch-verify-qfqzg5b4azvp
