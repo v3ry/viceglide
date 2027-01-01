@@ -1,12 +1,14 @@
 # ViceGlide — Electric Unicycle Mod
 
-*One Wheel. No Rules.* · [v1.0.0-rc.3](https://github.com/v3ry/viceglide/tree/v1.0.0-rc.3) · [v3ry3D](https://www.v3ry3d.com/)
+![ViceGlide](media/banner.jpg)
+
+*One Wheel. No Rules.* · [v1.0.0](https://github.com/v3ry/viceglide/releases/tag/v1.0.0) · [v3ry3D](https://www.v3ry3d.com/)
+
+**Downloads:** [v1.0.0](https://github.com/v3ry/viceglide/releases/tag/v1.0.0) · **Update** requires an existing 12-wheel garage. **Build-kit** includes the original sources, poses, script and audio. First installs require local asset generation from your own game files; see [Installation](#installation). Neither archive includes game files or VISE.
 
 Mod solo en Luau pour **VISE 1.2.1** et le mode histoire de GTA VI `1.0.2.1`. Douze roues pilotables sans remplacer les véhicules du jeu. Poses 079 : pied gauche sur la pédale, pied droit à terre au repos, impulsion pour démarrer.
 
-**RC3 — moteur électrique.** Jeu fermé, sauvegarder le script précédent hors de `scripts/`, installer `scripts/viceglide_audio/` à côté de `scripts/viceglide.luau`, puis remplacer ce dernier. Les 74 sons PCM mono sont synthétisés par `tools/motor.py`. La hauteur suit la vitesse mesurée par le compteur, pas la touche des gaz. Le son est plus discret en roue libre et en l’air. Silence à l’arrêt et à la descente. Sans sortie audio, la conduite reste disponible. Pour le couper, régler `motor.volume` à zéro dans le script (défaut 0,28).
-
-**Commandes.** Retour à la caméra et à la visée de la RC1, sans modification de TrueKeys. Les protections de collision et les balises de la RC2 sont conservées. Vérifier `moteur electrique actif` dans `vise.log` puis écouter une accélération, une décélération et un arrêt. Pour revenir à la RC2, restaurer le script précédent et retirer uniquement `viceglide_audio/` jeu fermé.
+**Moteur électrique.** Jeu fermé, sauvegarder le script précédent hors de `scripts/`, installer `scripts/viceglide_audio/` à côté de `scripts/viceglide.luau`, puis remplacer ce dernier. Les 74 sons PCM mono sont synthétisés par `tools/motor.py`. La hauteur suit la vitesse mesurée par le compteur, pas la touche des gaz. Le son est plus discret en roue libre et en l’air. Silence à l’arrêt et à la descente. Sans sortie audio, la conduite reste disponible. Pour le couper, régler `motor.volume` à zéro dans le script (défaut 0,28).
 
 **Premier essai :** active Verr Num, monte avec le **5 du pavé** sur un sol plat, attends l’appui du pied droit, puis appuie sur **3**. Tu passes de la MR01 à la V8S. Sans nouvelle pression pendant 1,15 s, le modèle est chargé. Avec **1** depuis la MR01, tu peux aussi passer directement à la P6 piste. Accélère avec **8** et freine avec **2**.
 
@@ -120,7 +122,7 @@ Le buste suit la prise de vitesse (jusqu’à 13° vers l’avant), puis se redr
 - **Arme secondaire** : si la première arme est vide, choisir la seconde avec `Tab` ou `LB`, relâcher le tir, viser puis cliquer ou presser `RT`. Même après une remontée, si le jeu signale encore « pas prête », le mod compare le modèle, l’identifiant d’inventaire et le chargeur de l’arme en main pendant la visée puis au clic. Une arme vide ou non identifiée ne permet pas cette reprise. Aucun échange forcé, aucune munition ajoutée. `reprise : selection` indique une demande ; vérifier ensuite `detente bilan` avec `tir=true` et `baisse=true` dans `vise.log`.
 - **Tir maintenu** : viser puis maintenir le tir. Sur les modèles automatiques reconnus, chaque nouvelle demande attend une baisse du chargeur, la fin du tir natif et la cadence de l’arme si elle est disponible. Les armes non reconnues, semi-automatiques et à rafale limitée conservent une demande par pression. Le jeu reste seul responsable des projectiles et des munitions. Le maintien ne relance pas la pose 079.
 - **Recharge** : en fin de chargeur, la rafale peut reprendre sur la même arme si les deux commandes sont restées enfoncées et si le remplissage est confirmé. Relâcher, changer d’arme ou ouvrir le téléphone interrompt le maintien. Pas de tir différé après relâchement.
-- **Contrôle en jeu** : vérifier la souris à pied, monter avec `5`, regarder dans les deux directions, redescendre et vérifier la souris à pied une seconde fois. Dans `vise.log`, rechercher `ViceGlide: 1.0.0-rc.3`, `camera mouvement`, `secteur : rendu` et `commande`. Pour les armes, comparer `arme : … mode=auto`, `maintien : demandes=… baisses=…` et les bilans du chargeur. Les tests hors jeu ne confirment ni les entrées physiques ni la cadence réelle.
+- **Contrôle en jeu** : vérifier la souris à pied, monter avec `5`, regarder dans les deux directions, redescendre et vérifier la souris à pied une seconde fois. Dans `vise.log`, rechercher `ViceGlide: 1.0.0`, `camera mouvement`, `secteur : rendu` et `commande`. Pour les armes, comparer `arme : … mode=auto`, `maintien : demandes=… baisses=…` et les bilans du chargeur. Les tests hors jeu ne confirment ni les entrées physiques ni la cadence réelle.
 
 ## Installation
 
@@ -128,7 +130,7 @@ Le buste suit la prise de vitesse (jusqu’à 13° vers l’avant), puis se redr
 
 1. Sauvegarder l’ancien script et son fichier de préférences hors de `scripts/`. Déplacer `scripts/monoroue.luau` hors du dossier surveillé : les deux scripts ne doivent jamais être chargés ensemble.
 2. Si `scripts/.data/monoroue.json` existe, le renommer en `scripts/.data/viceglide.json` **sans écraser un fichier existant**. VISE utilise le nom du script pour retrouver les préférences, dont la dernière roue sélectionnée.
-3. Installer `scripts/viceglide_audio/` et `scripts/viceglide.luau` et relancer le jeu. Chercher `ViceGlide: 1.0.0-rc.3` dans `vise.log`. MR01 reste le nom du premier modèle du garage, pas celui du mod.
+3. Installer `scripts/viceglide_audio/` et `scripts/viceglide.luau` et relancer le jeu. Chercher `ViceGlide: 1.0.0` dans `vise.log`. MR01 reste le nom du premier modèle du garage, pas celui du mod.
 
 **Installation neuve ou mise à niveau du catalogue :**
 
@@ -136,7 +138,7 @@ Le buste suit la prise de vitesse (jusqu’à 13° vers l’avant), puis se redr
 
 **Installation initiale** : jeu fermé, VISE 1.2.1 avec VFS, Luau et `scripts/lib/body_prop.luau` du SDK. Ce dépôt fournit le modèle source et les poses originales ; il ne contient ni le jeu, ni les fichiers donneurs, ni les binaires de VISE.
 
-1. À partir de ta propre installation compatible, préparer `Prop_Am_Camera_Action_01a.#dr` et `am_electronics.#typ` avec OpenRAGE dans un dossier local hors dépôt. Voir `docs/custom-props.md` dans [VISE](https://github.com/letilav0/VISE). Pour **la construction de la MR01 d’origine et des poses seulement**, les outils `scripts/stream-prop` et `scripts/stream-anim` correspondent au tag VISE `v0.8.0`. Le moteur de jeu reste en 1.2.0.
+1. À partir de ta propre installation compatible, préparer `Prop_Am_Camera_Action_01a.#dr` et `am_electronics.#typ` avec OpenRAGE dans un dossier local hors dépôt. Voir `docs/custom-props.md` dans [VISE](https://github.com/letilav0/VISE). Pour **la construction de la MR01 d’origine et des poses seulement**, les outils `scripts/stream-prop` et `scripts/stream-anim` correspondent au tag VISE `v0.8.0`. Le moteur de jeu reste en 1.2.1.
 2. À la racine du dépôt, exécuter `python tools/build_prop.py <sources-VISE-0.8.0> <dossier-donneurs> <nouveau-dossier-sortie>`. Le script vérifie les empreintes des entrées, remet les volumes aux dimensions MR01 et valide les deux sorties. Il ne fait aucune installation. Ne pas contourner les contrôles si une empreinte diffère.
 3. Pour une installation neuve, réserver `addon/v3_mr01.zdr` et le `am_electronics.ztyp` obtenu à l’étape 2. Depuis une version 0.9.4 ou 0.9.5, garder les modèles déjà en place et utiliser une **copie** du catalogue actif correspondant. Le constructeur refuse toute autre empreinte ; si un autre mod a étendu ce catalogue, ne pas l’écraser.
 4. Construire le garage dans un nouveau dossier, avec les sources VISE **1.2.0** cette fois :
@@ -147,7 +149,7 @@ Le buste suit la prise de vitesse (jusqu’à 13° vers l’avant), puis se redr
 
    Le constructeur contrôle le catalogue initial (296 ou 304 entrées), ses pointeurs et les enregistrements existants. Il génère 11 modèles depuis 0.9.4 ou seulement 3 depuis 0.9.5 ; les deux chemins donnent le même catalogue de 307 entrées. Il vérifie les quatre niveaux de détail des modèles générés. Il n’écrit pas dans le jeu.
 5. Sous `mods/stream/addon/`, conserver la MR01 et les deux `.zcd` fournis, puis ajouter les nouveaux `v3_mr_*.zdr` depuis la sortie du garage. Placer le **nouveau** `am_electronics.ztyp` dans `mods/stream/`, puis le seul `scripts/viceglide.luau` dans `scripts/`. Ne pas placer les tests ni une copie de sauvegarde dans ce dossier.
-6. Lancer le jeu normalement. Vérifier la bannière `ViceGlide: 1.0.0-rc.3` dans `vise.log`. Vérifier en priorité `5 → 3 → 8 → 2`, l’alignement des pédales, la lecture du compteur et la mémoire du choix après une descente. En cas de chargement manquant, vérifier le catalogue et les noms des onze modèles ajoutés, pas `vise_core.dll`.
+6. Lancer le jeu normalement. Vérifier la bannière `ViceGlide: 1.0.0` dans `vise.log`. Vérifier en priorité `5 → 3 → 8 → 2`, l’alignement des pédales, la lecture du compteur et la mémoire du choix après une descente. En cas de chargement manquant, vérifier le catalogue et les noms des onze modèles ajoutés, pas `vise_core.dll`.
 
 ## Développement
 
